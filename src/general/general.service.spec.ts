@@ -1,6 +1,6 @@
 import { HttpStatus, InternalServerErrorException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { QueryFailedError, SelectQueryBuilder, DataSource } from 'typeorm';
+import { QueryFailedError, SelectQueryBuilder } from 'typeorm';
 import { TransformModule } from '../transform/transform.module';
 import {
   GeneralService,
@@ -9,6 +9,7 @@ import {
 } from './general.service';
 import {
   HTTP_STATUS_SQL_TIMEOUT,
+  MAX_DECIMAL_PLACES,
   PG_CLIENT_READ_TIMEOUT_MESSAGE,
   SQLSTATE_QUERY_CANCELED,
 } from './general.constants';
@@ -51,13 +52,7 @@ describe('GeneralService', () => {
 
   async function setup(topicGroupFilterString?: string) {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        GeneralService,
-        {
-          provide: DataSource,
-          useValue: {},
-        },
-      ],
+      providers: [GeneralService],
       imports: [
         ConfigModule.forRoot({
           envFilePath: ['.env.test', '.env'],
@@ -73,7 +68,7 @@ describe('GeneralService', () => {
       ],
     }).compile();
     // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore
+    //@ts-ignore
     service = module.get<GeneralService>(GeneralService);
     mod = module;
   }
@@ -91,11 +86,20 @@ describe('GeneralService', () => {
       const result = service.getTopics();
       expect(result).toBeDefined();
     });
-  });
 
-  // example mock function
-  // We can adjust the output of a service by mocking it. If this service is called by itself or another function
-  // our mocked version will always be executed (In this case it returns 1234, even the real version would return 4326)
+    // example mock function
+    // We can adjust the output of a service by mocking it. If this service is called by itself or another function
+    // our mocked version will always be executed (In this case it returns 1234, even the real version would return 4326)
+    it('should work with mock', () => {
+      const mockResult = ['test'];
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      //@ts-ignore
+      jest.spyOn(service, 'getTopics').mockImplementation(() => mockResult);
+
+      const result = service.getTopics();
+      expect(result).toEqual(['test']);
+    });
+  });
 
   describe('with empty topic group filtering', () => {
     beforeAll(async () => await setup(''));
@@ -187,6 +191,7 @@ describe('GeneralService', () => {
     });
 
     it('maps an unrelated query failure to a server error even if its message mentions a timeout', async () => {
+      // Mentions a timeout without being one; a loose message match misreports it.
       const driverError = Object.assign(
         new Error('column "timeout" does not exist'),
         { code: '42703' },
@@ -210,7 +215,7 @@ describe('GeneralService', () => {
 
     const compileWith = async (topics: unknown[]) => {
       const module = await Test.createTestingModule({
-        providers: [GeneralService, { provide: DataSource, useValue: {} }],
+        providers: [GeneralService],
         imports: [
           ConfigModule.forRoot({
             envFilePath: ['.env.test', '.env'],
@@ -231,8 +236,8 @@ describe('GeneralService', () => {
       identifiers: ['rasterTopic'],
       title: 'Raster topic',
       description: 'Topic with value metadata',
-      __attributes__: [],
-      __supports__: [],
+      __attributes__: [] as string[],
+      __supports__: [] as string[],
       ...(metadata === undefined ? {} : { __valueMetadata__: metadata }),
       __source__: {
         name: 'unused',
@@ -243,7 +248,7 @@ describe('GeneralService', () => {
     });
 
     describe('topic level (__valueMetadata__)', () => {
-      it.each([0, 1, 2, 5])(
+      it.each([0, 1, 2, 5, MAX_DECIMAL_PLACES])(
         'accepts the integer %i and keeps it, also 0',
         async (n) => {
           const service = await compileWith([
@@ -257,13 +262,16 @@ describe('GeneralService', () => {
       );
 
       it('accepts a topic without decimalPlaces', async () => {
-        const service = await compileWith([topicWithSource({}, { unit: 'm' })]);
+        const service = await compileWith([
+          topicWithSource({}, { unit: 'm' }),
+        ]);
         expect(
-          service.identifierValueMetadataMap.get('rasterTopic')?.decimalPlaces,
+          service.identifierValueMetadataMap.get('rasterTopic')
+            ?.decimalPlaces,
         ).toBeUndefined();
       });
 
-      it.each([[-1], [1.5], ['2'], [null], [true]])(
+      it.each([[-1], [1.5], ['2'], [null], [true], [MAX_DECIMAL_PLACES + 1]])(
         'rejects %p',
         async (value) => {
           await expect(
@@ -282,18 +290,24 @@ describe('GeneralService', () => {
       );
     });
 
-    describe('source level (requires the validation of Source.decimalPlaces)', () => {
-      it.each([0, 3])('accepts the integer %i', async (n) => {
-        await expect(
-          compileWith([topicWithSource({ decimalPlaces: n })]),
-        ).resolves.toBeDefined();
-      });
+    describe('source level', () => {
+      it.each([0, 3, MAX_DECIMAL_PLACES])(
+        'accepts the integer %i',
+        async (n) => {
+          await expect(
+            compileWith([topicWithSource({ decimalPlaces: n })]),
+          ).resolves.toBeDefined();
+        },
+      );
 
-      it.each([[-1], [1.5], ['2'], [null]])('rejects %p', async (value) => {
-        await expect(
-          compileWith([topicWithSource({ decimalPlaces: value })]),
-        ).rejects.toThrow(InternalServerErrorException);
-      });
+      it.each([[-1], [1.5], ['2'], [null], [MAX_DECIMAL_PLACES + 1]])(
+        'rejects %p',
+        async (value) => {
+          await expect(
+            compileWith([topicWithSource({ decimalPlaces: value })]),
+          ).rejects.toThrow(InternalServerErrorException);
+        },
+      );
     });
 
     describe('topics output', () => {

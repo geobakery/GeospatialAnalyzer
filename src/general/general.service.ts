@@ -23,6 +23,7 @@ import {
   SOURCE_NAME_PROPERTY,
   SQLSTATE_QUERY_CANCELED,
   supportedDatabase,
+  MAX_DECIMAL_PLACES,
 } from './general.constants';
 import {
   DBResponse,
@@ -208,7 +209,10 @@ export class GeneralService {
 
   private isValidDecimalPlaces(value: unknown): boolean {
     return (
-      value === undefined || (Number.isInteger(value) && (value as number) >= 0)
+      value === undefined ||
+      (Number.isInteger(value) &&
+        (value as number) >= 0 &&
+        (value as number) <= MAX_DECIMAL_PLACES)
     );
   }
 
