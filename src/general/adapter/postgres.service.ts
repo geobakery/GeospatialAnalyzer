@@ -1,25 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import { SelectQueryBuilder } from 'typeorm';
 import { DbAdapterService, SqlParameter } from '../db-adapter.service';
-import { DB_GEOMETRY_NAME, DB_FIXED_DECIMAL_KEY } from '../general.constants';
+import { DB_GEOMETRY_NAME, MAX_DECIMAL_PLACES } from '../general.constants';
 
 @Injectable()
 export class PostgresService extends DbAdapterService {
-  private roundValue(expression: string, decimalPlaces?: number): string {
-    if (decimalPlaces === undefined) {
-      return expression;
-    }
-    // The value ends up in the SQL text, so only a non-negative integer is allowed.
-    if (!Number.isInteger(decimalPlaces) || decimalPlaces < 0) {
+  private roundValue(expression: string, decimalPlaces: number): string {
+    // The value ends up in the SQL text, so only a bounded non-negative integer is allowed.
+    if (
+      !Number.isInteger(decimalPlaces) ||
+      decimalPlaces < 0 ||
+      decimalPlaces > MAX_DECIMAL_PLACES
+    ) {
       throw new Error(
-        `decimalPlaces must be an integer >= 0, got ${decimalPlaces}`,
+        `decimalPlaces must be an integer between 0 and ${MAX_DECIMAL_PLACES}, got ${decimalPlaces}`,
       );
     }
-    //marks rounded values with a key, so that the frontend can display them with the correct number of decimal places (e.g. 1.0 instead of 1)
-    return `json_build_object(
-      '${DB_FIXED_DECIMAL_KEY}',
-      ROUND((${expression})::numeric, ${decimalPlaces})::text
-    )`;
+    return `ROUND((${expression})::numeric, ${decimalPlaces})::double precision`;
   }
 
   override areFeaturesIntersecting(
@@ -45,16 +42,9 @@ export class PostgresService extends DbAdapterService {
     raster: SqlParameter,
     decimalPlaces?: number,
   ): string {
-    /**
-     * If no decimal precision is specified, convert the value directly to JSON.
-     * Otherwise, round it to the requested number of decimal places while
-     * preserving its decimal representation in the JSON response.
-     */
-
-    const value = `ST_Value(${raster.value}, ${point.value})`;
-
+    const value = `ST_value(${raster.value}, ${point.value})`;
     return decimalPlaces === undefined
-      ? `to_json(${value})`
+      ? value
       : this.roundValue(value, decimalPlaces);
   }
 

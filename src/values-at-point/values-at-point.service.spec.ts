@@ -3,6 +3,7 @@ import { ValuesAtPointService } from './values-at-point.service';
 import { GeneralService } from '../general/general.service';
 import { TransformService } from '../transform/transform.service';
 import { PostgresService } from '../general/adapter/postgres.service';
+import { MAX_DECIMAL_PLACES } from '../general/general.constants';
 
 function makeFakeQueryBuilder() {
   const params: Record<string, unknown> = {};
@@ -118,19 +119,12 @@ describe('ValuesAtPointService', () => {
     describe('getValueAtFeature', () => {
       it('does not round without decimalPlaces', () => {
         expect(adapter.getValueAtFeature(point, raster)).toBe(
-          'to_json(ST_Value(rast, pt))',
+          'ST_value(rast, pt)',
         );
       });
       it('rounds to the configured number of places', () => {
-        const result = adapter.getValueAtFeature(point, raster, 2);
-
-        expect(result.replace(/\s+/g, ' ').trim()).toBe(
-          `json_build_object(
-            '__fixedDecimal',
-            ROUND((ST_Value(rast, pt))::numeric, 2)::text
-          )`
-            .replace(/\s+/g, ' ')
-            .trim(),
+        expect(adapter.getValueAtFeature(point, raster, 2)).toBe(
+          'ROUND((ST_value(rast, pt))::numeric, 2)::double precision',
         );
       });
       it('treats 0 as configured, not as missing', () => {
@@ -138,14 +132,22 @@ describe('ValuesAtPointService', () => {
           '::numeric, 0)',
         );
       });
-      it.each([[-1], [1.5], [NaN], ['2' as unknown as number]])(
-        'rejects %p',
-        (value) => {
-          expect(() => adapter.getValueAtFeature(point, raster, value)).toThrow(
-            'decimalPlaces must be an integer >= 0',
-          );
-        },
-      );
+      it('accepts the maximum', () => {
+        expect(
+          adapter.getValueAtFeature(point, raster, MAX_DECIMAL_PLACES),
+        ).toContain(`::numeric, ${MAX_DECIMAL_PLACES})`);
+      });
+      it.each([
+        [-1],
+        [1.5],
+        [NaN],
+        ['2' as unknown as number],
+        [MAX_DECIMAL_PLACES + 1],
+      ])('rejects %p', (value) => {
+        expect(() => adapter.getValueAtFeature(point, raster, value)).toThrow(
+          'decimalPlaces must be an integer',
+        );
+      });
     });
   });
 
@@ -172,7 +174,9 @@ describe('ValuesAtPointService', () => {
 
     // Places of every ROUND(..., n) in the generated SQL, in order.
     const placesIn = (sql: string) =>
-      [...sql.matchAll(/::numeric, (\d+)\)/g)].map((m) => Number(m[1]));
+      [...sql.matchAll(/::numeric, (\d+)\)::double precision/g)].map((m) =>
+        Number(m[1]),
+      );
 
     const point = { type: 'Point', coordinates: [13.78, 51.03] };
 
