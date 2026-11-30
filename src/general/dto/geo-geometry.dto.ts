@@ -35,6 +35,7 @@ export class GeoJSONLineString extends GeoJSONObject {
 
   @ApiProperty({
     items: GeoJSONPositionSchemaObject,
+    minItems: 2,
     type: 'array',
   })
   coordinates: GeoJSONPosition[];
@@ -58,6 +59,7 @@ export class GeoJSONPolygon extends GeoJSONObject {
       minItems: 1,
       type: 'array',
     },
+    minItems: 1,
     type: 'array',
   })
   coordinates: GeoJSONPosition[][];
