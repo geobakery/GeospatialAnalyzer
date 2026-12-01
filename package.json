@@ -39,6 +39,7 @@
     "@terraformer/wkt": "^2.2.2",
     "@types/node": "^24.19.1",
     "class-transformer": "^0.5.1",
+    "fastify-plugin": "^6.0.1",
     "js-yaml": "^5.4.2",
     "openapi-validator-middleware": "^3.2.6",
     "pg": "^8.23.1",
