@@ -9,7 +9,7 @@ import { setUpOpenAPIAndValidation } from '../src/app-init';
 import { createE2eTestModules } from './helpers/database.helper';
 import { ValuesAtPointParameterDto } from '../src/general/dto/parameter.dto';
 import { GeneralModule } from '../src/general/general.module';
-import { DB_HEIGHT_NAME } from '../src/general/general.constants';
+import { DB_HEIGHT_NAME, MAX_DECIMAL_PLACES } from '../src/general/general.constants';
 import { GeneralService } from '../src/general/general.service';
 import { TransformModule } from '../src/transform/transform.module';
 import { ValuesAtPointController } from '../src/values-at-point/values-at-point.controller';
@@ -30,44 +30,25 @@ import {
   topicTest,
 } from './common/test';
 import { getGeoJSONFeature } from './common/testDataPreparer';
+import { GeoJSONPoint } from '../src/general/dto/geo-geometry.dto';
 
 let dataSource: DataSource;
 let adapter: any;
 let source: { name: string; source: string; srid: number };
 
-const TEST_POINT = [13.865, 51.0642];
-const RAW_VALUE_AT_TESTPOINT = 248.86;
+const TEST_POINT = [13.865, 51.0642] as unknown as GeoJSONPoint['coordinates'];
+
+// Value of `decimalPlaces` configured for the topic 'hoehe_r' in topic.json.
+const CONFIGURED_DECIMAL_PLACES = 2;
 
 const hasAtMostDecimals = (value: number, decimals: number) =>
   Number(value.toFixed(decimals)) === value;
 
-const expectRounded = (value: unknown, decimals: number | undefined) => {
-  if (decimals === undefined) return;
-
-  expect(typeof value).toBe('number');
-
-  const formatted = (value as number).toFixed(decimals);
-
-  expect(Number(formatted)).toBe(value);
-};
-
-const run = async (expression: string, from = '') => {
+const run = async (expression: string, from = ''): Promise<unknown> => {
   const [row] = await dataSource.query(
     `SELECT ${expression} AS result ${from}`,
   );
-
-  const result = row.result;
-
-  // Handle JSON-based fixed decimal results.
-  if (
-    result !== null &&
-    typeof result === 'object' &&
-    '__fixedDecimal' in result
-  ) {
-    return result.__fixedDecimal;
-  }
-
-  return result;
+  return row.result;
 };
 
 const valueAtPointRaw = async (places?: number) => {
@@ -99,7 +80,6 @@ const expectRoundedTo = (
 ) => {
   expect(typeof rounded).toBe('number');
   expect(hasAtMostDecimals(rounded, decimals)).toBe(true);
-
   expect(Math.abs(rounded - reference)).toBeLessThanOrEqual(
     0.5 * 10 ** -decimals + 1e-6,
   );
@@ -107,38 +87,7 @@ const expectRoundedTo = (
 
 describe('ValuesAtPointController (e2e)', () => {
   let app: NestFastifyApplication;
-
-  const decimalsFor = (feature: any): number | undefined => {
-    const generalService = app.get(GeneralService);
-
-    const source = generalService
-      .getMultipleDBNamesForIdentifier('hoehe_r')
-      .find((item) => item.name === feature.properties?.__name);
-
-    return (
-      source?.decimalPlaces ??
-      generalService.identifierValueMetadataMap.get('hoehe_r')?.decimalPlaces
-    );
-  };
-
-  const expectRawRounded = (
-    value: number,
-    decimals: number | undefined,
-    reference = RAW_VALUE_AT_TESTPOINT,
-  ) => {
-    expect(typeof value).toBe('number');
-
-    if (decimals === undefined) {
-      expect(value).toBe(reference);
-      return;
-    }
-
-    expectRounded(value, decimals);
-
-    expect(Math.abs(value - reference)).toBeLessThanOrEqual(
-      0.5 * 10 ** -decimals + 1e-9,
-    );
-  };
+  let valueReference: number;
 
   const postGeoJSON = (payload: ValuesAtPointParameterDto) =>
     app.inject({
@@ -171,10 +120,10 @@ describe('ValuesAtPointController (e2e)', () => {
     dataSource = app.get(DataSource);
 
     const generalService = app.get(GeneralService);
-
     adapter = generalService.adapter;
-
     source = generalService.getMultipleDBNamesForIdentifier('hoehe_r')[0];
+
+    valueReference = await valueAtPointRaw();
   });
 
   afterAll(async () => {
@@ -191,7 +140,7 @@ describe('ValuesAtPointController (e2e)', () => {
       await testStatus200('/GET Topics', result);
     });
 
-    it('returns value metadata and attribution', async () => {
+    it('returns value metadata including decimalPlaces and attribution', async () => {
       const result = await app.inject({
         method: GET,
         url: URL_START + VALUES_AT_POINT_URL + TOPIC_URL,
@@ -200,29 +149,17 @@ describe('ValuesAtPointController (e2e)', () => {
       await testStatus200('/GET Topics metadata', result);
 
       const topics = JSON.parse(result.payload);
-
       const topic = topics.find((item: any) =>
         item.identifiers.includes('hoehe_r'),
       );
 
       expect(topic).toBeDefined();
-
-      // Metadata is optional and may be absent if not configured.
-      if (topic.valueMetadata) {
-        expect(topic.valueMetadata).toBeDefined();
-
-        if (topic.valueMetadata.sources) {
-          expect(topic.valueMetadata.sources.length).toBeGreaterThan(0);
-
-          for (const item of topic.valueMetadata.sources) {
-            expect(item.sourceName).toBeDefined();
-          }
-        }
-      }
-
-      if (topic.attribution) {
-        expect(Array.isArray(topic.attribution)).toBe(true);
-      }
+      expect(topic.valueMetadata).toMatchObject({
+        unit: 'm',
+        decimalPlaces: CONFIGURED_DECIMAL_PLACES,
+        verticalDatum: 'DHHN2016',
+      });
+      expect(topic.attribution).toHaveLength(2);
     });
   });
 
@@ -237,12 +174,7 @@ describe('ValuesAtPointController (e2e)', () => {
         },
       });
 
-      const result = await app.inject({
-        method: POST,
-        url: URL_START + VALUES_AT_POINT_URL,
-        payload: input,
-        headers: HEADERS_JSON,
-      });
+      const result = await postGeoJSON(input);
 
       await testStatus200('/POST ValuesAtPoint without geometry', result);
 
@@ -266,14 +198,9 @@ describe('ValuesAtPointController (e2e)', () => {
         },
       });
 
-      const result = await app.inject({
-        method: POST,
-        url: URL_START + VALUES_AT_POINT_URL,
-        payload: input,
-        headers: HEADERS_JSON,
-      });
+      const result = await postGeoJSON(input);
 
-      await testStatus200('/POST within custom without geometry', result);
+      await testStatus200('/POST ValuesAtPoint metadata', result);
 
       const features = await getGeoJSONFeatureFromResponse(result);
 
@@ -307,10 +234,9 @@ describe('ValuesAtPointController (e2e)', () => {
         const properties = feature.properties;
 
         expect(properties.__topic).toBe('hoehe_r');
-        expectRawRounded(properties[DB_HEIGHT_NAME], decimalsFor(feature));
-
         expect(properties.__unit).toBe('m');
         expect(properties.__verticalDatum).toBe('DHHN2016');
+        expect(properties.__decimalPlaces).toBe(CONFIGURED_DECIMAL_PLACES);
         expect(properties.__attribution).toEqual([expected.attribution]);
 
         expect(properties.__requestParams).toMatchObject({
@@ -325,6 +251,44 @@ describe('ValuesAtPointController (e2e)', () => {
 
         expect(properties.__geoProperties.__geometryIdentifier__).toBeDefined();
       }
+    });
+
+    it('rounds the values to the configured decimalPlaces', async () => {
+      const input = await getGeoJSONFeature({
+        topics: ['hoehe_r'],
+        returnGeometry: false,
+        fixGeometry: {
+          type: 'Point',
+          coordinates: TEST_POINT,
+        },
+      });
+
+      const result = await postGeoJSON(input);
+
+      await testStatus200('/POST ValuesAtPoint rounding', result);
+
+      const features = await getGeoJSONFeatureFromResponse(result);
+
+      expect(features).toHaveLength(2);
+
+      for (const feature of features as any[]) {
+        const value = feature.properties[DB_HEIGHT_NAME] as number;
+
+        expect(typeof value).toBe('number');
+        expect(hasAtMostDecimals(value, CONFIGURED_DECIMAL_PLACES)).toBe(true);
+      }
+
+      // The first source of the topic is the one used for the reference value.
+      const referenceFeature = (features as any[]).find(
+        (item) => item.properties.__name === source.name,
+      );
+
+      expect(referenceFeature).toBeDefined();
+      expectRoundedTo(
+        referenceFeature.properties[DB_HEIGHT_NAME],
+        valueReference,
+        CONFIGURED_DECIMAL_PLACES,
+      );
     });
 
     it('preserves the existing response structure for Point requests', async () => {
@@ -386,195 +350,51 @@ describe('ValuesAtPointController (e2e)', () => {
 
       for (const feature of features) {
         expect(feature.properties.__topic).toBe('hoehe_r');
-
         expect(feature.properties.__unit).toBe('m');
         expect(feature.properties.__verticalDatum).toBe('DHHN2016');
-
         expect(feature.properties.__attribution).toHaveLength(1);
         expect(feature.properties.__attribution[0].name).toBe('GeoSN');
-      }
-    });
-
-    it('uses source metadata before topic-level fallback', async () => {
-      const generalService = app.get(GeneralService);
-
-      const sources = generalService.getMultipleDBNamesForIdentifier('hoehe_r');
-
-      const topicMetadata =
-        generalService.identifierValueMetadataMap.get('hoehe_r');
-
-      expect(sources.length).toBe(2);
-
-      for (const item of sources) {
-        const decimalPlaces =
-          item.decimalPlaces ?? topicMetadata?.decimalPlaces;
-
-        expect(
-          decimalPlaces === undefined ||
-            (Number.isInteger(decimalPlaces) && decimalPlaces >= 0),
-        ).toBe(true);
-
-        const unit = item.unit ?? topicMetadata?.unit;
-        const verticalDatum =
-          item.verticalDatum ?? topicMetadata?.verticalDatum;
-
-        expect(unit).toBe('m');
-        expect(verticalDatum).toBe('DHHN2016');
       }
     });
   });
 
   describe('decimalPlaces rounding in the database', () => {
-    let valueReference: number;
-
-    beforeAll(async () => {
-      valueReference = await valueAtPointRaw();
-    });
-
     it('has data for the test point', () => {
       expect(typeof valueReference).toBe('number');
       expect(Number.isFinite(valueReference)).toBe(true);
     });
 
-    describe('rounding semantics', () => {
-      it.each([
-        ['1.2355', 3, 1.236],
-        ['1.2344', 3, 1.234],
-        ['2.5', 0, 3],
-        ['-2.5', 0, -3],
-        ['0.05', 1, 0.1],
-        ['0.04', 1, 0],
-        ['248.86::float8', 1, 248.9],
-        ['248.86::float8', 0, 249],
-      ])('rounds %s to %i places to %d', async (literal, places, expected) => {
+    it.each([
+      ['1.2355', 3, 1.236],
+      ['1.2344', 3, 1.234],
+      ['2.5', 0, 3],
+      ['-2.5', 0, -3],
+      ['0.05', 1, 0.1],
+      ['0.04', 1, 0],
+      ['248.86::float8', 1, 248.9],
+      ['248.86::float8', 0, 249],
+    ])(
+      'rounds %s to %i places to %d',
+      async (literal: string, places: number, expected: number) => {
         const result = await run(adapter.roundValue(literal, places));
 
         expect(Number(result)).toBe(expected);
-      });
+      },
+    );
 
-      it('leaves the expression untouched without decimalPlaces', async () => {
-        const result = await run(adapter.roundValue('1.23456789::float8'));
+    it.each([-1, 1.5, -0.5, NaN, Infinity, MAX_DECIMAL_PLACES + 1])(
+      'rejects invalid decimalPlaces: %s',
+      (places: number) => {
+        expect(() => adapter.roundValue('1.2345', places)).toThrow(
+          'decimalPlaces must be an integer',
+        );
+      },
+    );
 
-        expect(Number(result)).toBe(1.23456789);
-      });
-
-      it('accepts zero decimal places', async () => {
-        const result = await run(adapter.roundValue('2.5', 0));
-
-        expect(Number(result)).toBe(3);
-      });
-    });
-
-    describe('roundValue validation', () => {
-      it.each([-1, 1.5, -0.5, NaN, Infinity])(
-        'rejects invalid decimalPlaces: %s',
-        (places) => {
-          expect(() => adapter.roundValue('1.2345', places)).toThrow(
-            'decimalPlaces must be an integer >= 0',
-          );
-        },
-      );
-    });
-
-    describe.each([0, 1, 2, 3])('with %i decimal places', (places) => {
+    describe.each([0, 1, 2, 3])('with %i decimal places', (places: number) => {
       it('rounds the value at a point', async () => {
         expectRoundedTo(await valueAtPointRaw(places), valueReference, places);
       });
-    });
-
-    it('rounds values individually for each configured source', async () => {
-      const input = await getGeoJSONFeature({
-        topics: ['hoehe_r'],
-        returnGeometry: false,
-        fixGeometry: {
-          type: 'Point',
-          coordinates: TEST_POINT,
-        },
-      });
-
-      const result = await postGeoJSON(input);
-
-      await testStatus200('/POST values with source rounding', result);
-
-      const features = await getGeoJSONFeatureFromResponse(result);
-
-      expect(features).toHaveLength(2);
-
-      for (const feature of features) {
-        const decimalPlaces = decimalsFor(feature);
-        const value = feature.properties[DB_HEIGHT_NAME];
-
-        expectRawRounded(value, decimalPlaces);
-      }
-    });
-  });
-
-  describe('decimalPlaces precision', () => {
-    it.each([
-      [114, 0, '114'],
-      [114, 1, '114.0'],
-      [114, 2, '114.00'],
-      [114, 3, '114.000'],
-      [114.5, 2, '114.50'],
-      [114.56, 3, '114.560'],
-    ])(
-      'formats %s with exactly %i decimal places',
-      async (value, places, expected) => {
-        const result = await run(`
-          TO_CHAR(
-            ${value}::numeric,
-            'FM999999999999990.${'0'.repeat(places)}'
-          )
-        `);
-
-        expect(result).toBe(expected);
-      },
-    );
-
-    it.each([
-      ['1.2355', 3, 1.236, '1.236'],
-      ['1.2344', 3, 1.234, '1.234'],
-      ['2.5', 0, 3, '3'],
-      ['-2.5', 0, -3, '-3'],
-      ['0.05', 1, 0.1, '0.1'],
-      ['0.04', 1, 0, '0.0'],
-      ['248.86::float8', 1, 248.9, '248.9'],
-      ['248.86::float8', 0, 249, '249'],
-      ['114', 1, 114, '114.0'],
-      ['114', 2, 114, '114.00'],
-      ['114', 3, 114, '114.000'],
-      ['114.5', 2, 114.5, '114.50'],
-      ['114.56', 3, 114.56, '114.560'],
-    ])(
-      'rounds %s to %i places',
-      async (literal, places, expected, expectedFormatted) => {
-        const expression = adapter.roundValue(literal, places);
-
-        const result = await run(`
-          (
-            (${expression})::jsonb ->> '__fixedDecimal'
-          )
-        `);
-
-        expect(Number(result)).toBe(expected);
-        expect(result).toBe(expectedFormatted);
-      },
-    );
-
-    it('leaves the expression untouched without decimalPlaces', async () => {
-      const result = await run(adapter.roundValue('1.23456789::float8'));
-
-      expect(Number(result)).toBe(1.23456789);
-    });
-
-    it('accepts zero decimal places', async () => {
-      const expression = adapter.roundValue('2.5', 0);
-
-      const result = await run(`
-        (${expression})::jsonb ->> '__fixedDecimal'
-      `);
-
-      expect(result).toBe('3');
     });
   });
 
@@ -587,7 +407,7 @@ describe('ValuesAtPointController (e2e)', () => {
             type: 'Feature',
             geometry: {
               type: 'MultiPolygon',
-              coordinates: [],
+              coordinates: [] as number[][],
             },
             properties: {},
           },
