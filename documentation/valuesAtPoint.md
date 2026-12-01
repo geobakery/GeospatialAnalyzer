@@ -5,9 +5,7 @@ In this document we will describe important and good-to-know facts about the val
 ## Functionality
 
 Returns the values at the transferred point.
-Each value is rounded to a count of decimal places provided as optional parameter `decimalPlaces` in __valueMetadata__ for each topic
-(trailing zeros are still responded).
-In accordance with scientific standards the standard deviation (in the statistics) is rounded to one more decimal place.
+If `decimalPlaces` is configured for the topic or the source (see [Value metadata in responses](#value-metadata-in-responses)), each value is rounded to this number of decimal places. Otherwise the value is returned unrounded.
 
 ## Examples
 
@@ -63,8 +61,9 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
 
 ## Value metadata in responses
 
-- Each returned feature may include two optional properties with value metadata. This is particularly useful for metadata descriptions of elevation data using interface `valuesAtPoint`.
+- Each returned feature may include three optional properties with value metadata. This is particularly useful for metadata descriptions of elevation data using interface `valuesAtPoint`.
   - `__unit`: unit of the value (e.g. "m", "cm").
+  - `__decimalPlaces`: number of decimal places the value was rounded to (e.g. `2`). Only present if `decimalPlaces` is configured. A JSON number carries no trailing zeros (`248.90` is read as `248.9`), so clients can use this property to display the value with a fixed number of decimal places.
   - `__verticalDatum`: vertical datum of the value (e.g. "DHHN2016")
 
 - Metadata comes from the configuration in `topic.json` as follows:
@@ -110,6 +109,8 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
     ```
 
   If a per-source property is present, it overrides the corresponding topic-level metadata.
+  
+  `decimalPlaces` must be an integer between 0 and 15. `0` is a valid value (rounding to whole numbers).
 
   You can also take a look at the provided `topic.json` in the topic `hoehe_r`. The properties are defined at the topic-level here.
 

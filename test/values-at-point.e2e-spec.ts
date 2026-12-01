@@ -9,7 +9,10 @@ import { setUpOpenAPIAndValidation } from '../src/app-init';
 import { createE2eTestModules } from './helpers/database.helper';
 import { ValuesAtPointParameterDto } from '../src/general/dto/parameter.dto';
 import { GeneralModule } from '../src/general/general.module';
-import { DB_HEIGHT_NAME, MAX_DECIMAL_PLACES } from '../src/general/general.constants';
+import {
+  DB_HEIGHT_NAME,
+  MAX_DECIMAL_PLACES,
+} from '../src/general/general.constants';
 import { GeneralService } from '../src/general/general.service';
 import { TransformModule } from '../src/transform/transform.module';
 import { ValuesAtPointController } from '../src/values-at-point/values-at-point.controller';

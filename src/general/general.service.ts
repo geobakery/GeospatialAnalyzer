@@ -533,7 +533,6 @@ export class GeneralService {
         return;
       } else {
         features.forEach((feature) => {
-
           feature.properties.__requestParams = requestParams;
 
           const isBufferFeature = feature.properties.__buffer === true;

@@ -262,12 +262,9 @@ describe('GeneralService', () => {
       );
 
       it('accepts a topic without decimalPlaces', async () => {
-        const service = await compileWith([
-          topicWithSource({}, { unit: 'm' }),
-        ]);
+        const service = await compileWith([topicWithSource({}, { unit: 'm' })]);
         expect(
-          service.identifierValueMetadataMap.get('rasterTopic')
-            ?.decimalPlaces,
+          service.identifierValueMetadataMap.get('rasterTopic')?.decimalPlaces,
         ).toBeUndefined();
       });
 
