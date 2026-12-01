@@ -47,10 +47,10 @@ export class ValuesAtPointService extends GeospatialService<ValuesAtPointParamet
     const heightQueries = [];
 
     for (const [sourceIndex, source] of sources.entries()) {
-      const decimalPlaces =
-        source.decimalPlaces ??
-        this.generalService.identifierValueMetadataMap.get(logicalRequest.topic)
-          ?.decimalPlaces;
+      const decimalPlaces = this.generalService.getDecimalPlaces(
+        logicalRequest.topic,
+        source,
+      );
 
       const featureValue = this.getValueArRasterString(
         queryBuilder,

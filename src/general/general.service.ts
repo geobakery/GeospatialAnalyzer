@@ -556,8 +556,7 @@ export class GeneralService {
           const topicValueMetadata =
             this.identifierValueMetadataMap.get(result.topic) ?? {};
 
-          const decimalPlaces =
-            source?.decimalPlaces ?? topicValueMetadata.decimalPlaces;
+          const decimalPlaces = this.getDecimalPlaces(result.topic, source);
 
           if (decimalPlaces !== undefined) {
             (feature.properties as any).__decimalPlaces = decimalPlaces;
@@ -588,6 +587,17 @@ export class GeneralService {
         });
       }
     });
+  }
+
+  /**
+   * Number of decimal places for a value: a source value overrides the topic value.
+   * 0 is a valid configuration, so only `undefined` falls back.
+   */
+  getDecimalPlaces(topic: string, source?: Source): number | undefined {
+    return (
+      source?.decimalPlaces ??
+      this.identifierValueMetadataMap.get(topic)?.decimalPlaces
+    );
   }
 
   getSourceForIdentifier(top: string): Source {

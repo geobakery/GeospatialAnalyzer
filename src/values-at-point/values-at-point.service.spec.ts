@@ -73,6 +73,7 @@ describe('ValuesAtPointService', () => {
 
     generalService = {
       getDbAdapter: jest.fn().mockReturnValue(new PostgresService()),
+      getDecimalPlaces: GeneralService.prototype.getDecimalPlaces,
       dynamicValidation: jest.fn().mockResolvedValue(true),
       getAndSetGeoID: jest.fn().mockReturnValue('feature-0'),
       identifierAllowedAttributesMap: new Map([['hoehe_r', []]]),

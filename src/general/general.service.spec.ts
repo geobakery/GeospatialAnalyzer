@@ -310,6 +310,40 @@ describe('GeneralService', () => {
       );
     });
 
+    describe('getDecimalPlaces', () => {
+      const decimalPlacesOf = (service: GeneralService) =>
+        service.getDecimalPlaces(
+          'rasterTopic',
+          service.getSourceForIdentifier('rasterTopic'),
+        );
+
+      it('prefers the source value over the topic value', async () => {
+        const service = await compileWith([
+          topicWithSource({ decimalPlaces: 3 }, { decimalPlaces: 1 }),
+        ]);
+        expect(decimalPlacesOf(service)).toBe(3);
+      });
+
+      it('treats a source value of 0 as configured instead of falling back', async () => {
+        const service = await compileWith([
+          topicWithSource({ decimalPlaces: 0 }, { decimalPlaces: 2 }),
+        ]);
+        expect(decimalPlacesOf(service)).toBe(0);
+      });
+
+      it('falls back to the topic value', async () => {
+        const service = await compileWith([
+          topicWithSource({}, { decimalPlaces: 1 }),
+        ]);
+        expect(decimalPlacesOf(service)).toBe(1);
+      });
+
+      it('returns undefined when nothing is configured', async () => {
+        const service = await compileWith([topicWithSource()]);
+        expect(decimalPlacesOf(service)).toBeUndefined();
+      });
+    });
+
     describe('topics output', () => {
       it('exposes decimalPlaces, a source value overrides the topic value', async () => {
         const service = await compileWith([
