@@ -65,7 +65,7 @@ describe('NearestNeighbourService', () => {
 
   it('hasNoPartInside uses NOT ST_Intersects OR ST_Touches', () => {
     expect(new PostgresService().hasNoPartInside(polygon, other)).toBe(
-      '(ST_Disjoint(POLY, geom) OR ST_Touches(POLY, geom))',
+      '(NOT ST_Intersects(POLY, geom) OR ST_Touches(POLY, geom))',
     );
   });
 

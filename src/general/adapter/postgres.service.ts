@@ -109,7 +109,7 @@ export class PostgresService extends DbAdapterService {
   }
 
   override hasNoPartInside(polygon: SqlParameter, other: SqlParameter): string {
-    return `(ST_Disjoint(${polygon.value}, ${other.value}) OR ST_Touches(${polygon.value}, ${other.value}))`;
+    return `(NOT ST_Intersects(${polygon.value}, ${other.value}) OR ST_Touches(${polygon.value}, ${other.value}))`;
   }
 
   override isNotEntirelyInside(
