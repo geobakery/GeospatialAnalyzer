@@ -23,6 +23,7 @@ import {
   SOURCE_NAME_PROPERTY,
   SQLSTATE_QUERY_CANCELED,
   supportedDatabase,
+  MAX_DECIMAL_PLACES,
 } from './general.constants';
 import {
   DBResponse,
@@ -53,7 +54,11 @@ export class GeneralService {
   >();
   identifierValueMetadataMap: Map<
     string,
-    { unit?: string; verticalDatum?: string }
+    {
+      unit?: string;
+      decimalPlaces?: number;
+      verticalDatum?: string;
+    }
   > = new Map();
   identifierAttributionMap: Map<
     string,
@@ -126,7 +131,7 @@ export class GeneralService {
    * top and add a sources[] array with one entry per source that carries its
    * own values.
    */
-  private _buildOutputMetadataSection<T extends Record<string, string>>(
+  private _buildOutputMetadataSection<T extends Record<string, unknown>>(
     t: topicDefinition,
     getTopicLevel: (topic: topicDefinition) => Partial<T> | undefined,
     getSourceLevel: (source: Source) => Partial<T> | undefined,
@@ -202,6 +207,15 @@ export class GeneralService {
     }
   }
 
+  private isValidDecimalPlaces(value: unknown): boolean {
+    return (
+      value === undefined ||
+      (Number.isInteger(value) &&
+        (value as number) >= 0 &&
+        (value as number) <= MAX_DECIMAL_PLACES)
+    );
+  }
+
   private checkTopicDefinition(
     topicArray: unknown,
   ): topicArray is topicDefinition[] {
@@ -220,12 +234,29 @@ export class GeneralService {
           return false;
         }
 
+        const metadata = (t as topicDefinition).__valueMetadata__;
+
+        if (metadata !== undefined) {
+          if (
+            typeof metadata !== 'object' ||
+            metadata === null ||
+            Array.isArray(metadata)
+          ) {
+            return false;
+          }
+
+          if (!this.isValidDecimalPlaces(metadata.decimalPlaces)) {
+            return false;
+          }
+        }
+
         // check source object
         const checkSource = (s: unknown): s is Source => {
           return (
             typeof (s as Source).source == 'string' &&
             typeof (s as Source).name == 'string' &&
-            typeof (s as Source).srid == 'number'
+            typeof (s as Source).srid == 'number' &&
+            this.isValidDecimalPlaces((s as Source).decimalPlaces)
           );
         };
 
@@ -314,6 +345,7 @@ export class GeneralService {
         (topic) => topic.__valueMetadata__,
         (source) => ({
           unit: source.unit,
+          decimalPlaces: source.decimalPlaces,
           verticalDatum: source.verticalDatum,
         }),
       );
@@ -523,6 +555,12 @@ export class GeneralService {
           const topicValueMetadata =
             this.identifierValueMetadataMap.get(result.topic) ?? {};
 
+          const decimalPlaces = this.getDecimalPlaces(result.topic, source);
+
+          if (decimalPlaces !== undefined) {
+            (feature.properties as any).__decimalPlaces = decimalPlaces;
+          }
+
           const unit = source?.unit ?? topicValueMetadata.unit;
 
           const verticalDatum =
@@ -548,6 +586,17 @@ export class GeneralService {
         });
       }
     });
+  }
+
+  /**
+   * Number of decimal places for a value: a source value overrides the topic value.
+   * 0 is a valid configuration, so only `undefined` falls back.
+   */
+  getDecimalPlaces(topic: string, source?: Source): number | undefined {
+    return (
+      source?.decimalPlaces ??
+      this.identifierValueMetadataMap.get(topic)?.decimalPlaces
+    );
   }
 
   getSourceForIdentifier(top: string): Source {

@@ -1,10 +1,24 @@
 import { Injectable } from '@nestjs/common';
 import { SelectQueryBuilder } from 'typeorm';
 import { DbAdapterService, SqlParameter } from '../db-adapter.service';
-import { DB_GEOMETRY_NAME } from '../general.constants';
+import { DB_GEOMETRY_NAME, MAX_DECIMAL_PLACES } from '../general.constants';
 
 @Injectable()
 export class PostgresService extends DbAdapterService {
+  private roundValue(expression: string, decimalPlaces: number): string {
+    // The value ends up in the SQL text, so only a bounded non-negative integer is allowed.
+    if (
+      !Number.isInteger(decimalPlaces) ||
+      decimalPlaces < 0 ||
+      decimalPlaces > MAX_DECIMAL_PLACES
+    ) {
+      throw new Error(
+        `decimalPlaces must be an integer between 0 and ${MAX_DECIMAL_PLACES}, got ${decimalPlaces}`,
+      );
+    }
+    return `ROUND((${expression})::numeric, ${decimalPlaces})::double precision`;
+  }
+
   override areFeaturesIntersecting(
     feature: SqlParameter,
     other: SqlParameter,
@@ -26,8 +40,12 @@ export class PostgresService extends DbAdapterService {
   override getValueAtFeature(
     point: SqlParameter,
     raster: SqlParameter,
+    decimalPlaces?: number,
   ): string {
-    return `ST_value(${raster.value}, ${point.value})`;
+    const value = `ST_value(${raster.value}, ${point.value})`;
+    return decimalPlaces === undefined
+      ? value
+      : this.roundValue(value, decimalPlaces);
   }
 
   override transformFeature(featureWkt: SqlParameter, toCrs: number): string {

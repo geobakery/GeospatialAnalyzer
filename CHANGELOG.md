@@ -6,6 +6,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+
+- Optional `decimalPlaces` (integer 0-15) in `__valueMetadata__` of a topic and on each source in `topic.json`. `valuesAtPoint` rounds the returned values to this number of decimal places; a source value overrides the topic value. The setting is listed in `valueMetadata.decimalPlaces` of the `/topics` response, and every `valuesAtPoint` feature carries it as `__decimalPlaces` (#297).
+
 ### Fixed
 
 - With `GEOSPATIAL_ANALYZER_URL_PREFIX` set, `/metrics` scrapes are no longer counted as HTTP requests, and the `endpoint` label no longer contains the prefix and API version (e.g. `/ga/v2/intersect` -> `/intersect`) (#249).
