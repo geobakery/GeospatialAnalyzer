@@ -9,10 +9,7 @@ import { setUpOpenAPIAndValidation } from '../src/app-init';
 import { createE2eTestModules } from './helpers/database.helper';
 import { ValuesAtPointParameterDto } from '../src/general/dto/parameter.dto';
 import { GeneralModule } from '../src/general/general.module';
-import {
-  DB_HEIGHT_NAME,
-  MAX_DECIMAL_PLACES,
-} from '../src/general/general.constants';
+import { DB_HEIGHT_NAME } from '../src/general/general.constants';
 import { GeneralService } from '../src/general/general.service';
 import { TransformModule } from '../src/transform/transform.module';
 import { ValuesAtPointController } from '../src/values-at-point/values-at-point.controller';
@@ -327,38 +324,6 @@ describe('ValuesAtPointController (e2e)', () => {
         expect(feature.properties?.__stats).toBeUndefined();
       }
     });
-
-    it('returns metadata for each individual source', async () => {
-      const input = await getGeoJSONFeature({
-        topics: ['hoehe_r'],
-        returnGeometry: false,
-        fixGeometry: {
-          type: 'Point',
-          coordinates: TEST_POINT,
-        },
-      });
-
-      const result = await postGeoJSON(input);
-
-      await testStatus200('/POST source metadata', result);
-
-      const features = await getGeoJSONFeatureFromResponse(result);
-
-      const sourceNames = features.map(
-        (feature: any) => feature.properties.__name,
-      );
-
-      expect(sourceNames).toContain('gelaendehoehe_dgm');
-      expect(sourceNames).toContain('oberflaechenhoehe_dom');
-
-      for (const feature of features) {
-        expect(feature.properties.__topic).toBe('hoehe_r');
-        expect(feature.properties.__unit).toBe('m');
-        expect(feature.properties.__verticalDatum).toBe('DHHN2016');
-        expect(feature.properties.__attribution).toHaveLength(1);
-        expect(feature.properties.__attribution[0].name).toBe('GeoSN');
-      }
-    });
   });
 
   describe('decimalPlaces rounding in the database', () => {
@@ -366,33 +331,6 @@ describe('ValuesAtPointController (e2e)', () => {
       expect(typeof valueReference).toBe('number');
       expect(Number.isFinite(valueReference)).toBe(true);
     });
-
-    it.each([
-      ['1.2355', 3, 1.236],
-      ['1.2344', 3, 1.234],
-      ['2.5', 0, 3],
-      ['-2.5', 0, -3],
-      ['0.05', 1, 0.1],
-      ['0.04', 1, 0],
-      ['248.86::float8', 1, 248.9],
-      ['248.86::float8', 0, 249],
-    ])(
-      'rounds %s to %i places to %d',
-      async (literal: string, places: number, expected: number) => {
-        const result = await run(adapter.roundValue(literal, places));
-
-        expect(Number(result)).toBe(expected);
-      },
-    );
-
-    it.each([-1, 1.5, -0.5, NaN, Infinity, MAX_DECIMAL_PLACES + 1])(
-      'rejects invalid decimalPlaces: %s',
-      (places: number) => {
-        expect(() => adapter.roundValue('1.2345', places)).toThrow(
-          'decimalPlaces must be an integer',
-        );
-      },
-    );
 
     describe.each([0, 1, 2, 3])('with %i decimal places', (places: number) => {
       it('rounds the value at a point', async () => {

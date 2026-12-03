@@ -109,7 +109,7 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
     ```
 
   If a per-source property is present, it overrides the corresponding topic-level metadata.
-  
+
   `decimalPlaces` must be an integer between 0 and 15. `0` is a valid value (rounding to whole numbers).
 
   You can also take a look at the provided `topic.json` in the topic `hoehe_r`. The properties are defined at the topic-level here.
