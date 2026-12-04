@@ -52,9 +52,6 @@ importers:
       class-transformer:
         specifier: ^0.5.1
         version: 0.5.1
-      fastify-plugin:
-        specifier: ^6.0.1
-        version: 6.0.1
       js-yaml:
         specifier: ^5.5.0
         version: 5.5.0
