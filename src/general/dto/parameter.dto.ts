@@ -178,6 +178,8 @@ export class NearestNeighbourParameterDto extends ParameterDto {
     type: Number,
     minimum: 0,
     example: 0,
+    description:
+      'Minimum distance in meters, inclusive (default 0). Closer features are excluded before count is applied. Must be less than maxDistanceToNeighbour. If greater than 0, polygonExcludesInnerFeatures and polygonExcludesEntirelyInnerFeatures cannot be used.',
   })
   minDistanceToNeighbour?: number;
 
