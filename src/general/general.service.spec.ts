@@ -1,4 +1,4 @@
-import { HttpStatus } from '@nestjs/common';
+import { HttpStatus, InternalServerErrorException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { QueryFailedError, SelectQueryBuilder } from 'typeorm';
 import { TransformModule } from '../transform/transform.module';
@@ -9,6 +9,7 @@ import {
 } from './general.service';
 import {
   HTTP_STATUS_SQL_TIMEOUT,
+  MAX_DECIMAL_PLACES,
   PG_CLIENT_READ_TIMEOUT_MESSAGE,
   SQLSTATE_QUERY_CANCELED,
 } from './general.constants';
@@ -202,6 +203,166 @@ describe('GeneralService', () => {
           queryBuilderRejectingWith(driverError),
         ),
       ).rejects.toMatchObject({ status: HttpStatus.INTERNAL_SERVER_ERROR });
+    });
+  });
+
+  describe('decimalPlaces in topic.json', () => {
+    const modules: TestingModule[] = [];
+
+    afterEach(async () => {
+      await Promise.all(modules.splice(0).map((m) => m.close()));
+    });
+
+    const compileWith = async (topics: unknown[]) => {
+      const module = await Test.createTestingModule({
+        providers: [GeneralService],
+        imports: [
+          ConfigModule.forRoot({
+            envFilePath: ['.env.test', '.env'],
+            load: [() => ({ __topicsConfig__: topics })],
+            isGlobal: true,
+          }),
+          TransformModule,
+        ],
+      }).compile();
+      modules.push(module);
+      return module.get<GeneralService>(GeneralService);
+    };
+
+    const topicWithSource = (
+      source: Record<string, unknown> = {},
+      metadata?: unknown,
+    ) => ({
+      identifiers: ['rasterTopic'],
+      title: 'Raster topic',
+      description: 'Topic with value metadata',
+      __attributes__: [] as string[],
+      __supports__: [] as string[],
+      ...(metadata === undefined ? {} : { __valueMetadata__: metadata }),
+      __source__: {
+        name: 'unused',
+        source: 'schema.table',
+        srid: 25833,
+        ...source,
+      },
+    });
+
+    describe('topic level (__valueMetadata__)', () => {
+      it.each([0, 1, 2, 5, MAX_DECIMAL_PLACES])(
+        'accepts the integer %i and keeps it, also 0',
+        async (n) => {
+          const service = await compileWith([
+            topicWithSource({}, { decimalPlaces: n }),
+          ]);
+          expect(
+            service.identifierValueMetadataMap.get('rasterTopic')
+              ?.decimalPlaces,
+          ).toBe(n);
+        },
+      );
+
+      it('accepts a topic without decimalPlaces', async () => {
+        const service = await compileWith([topicWithSource({}, { unit: 'm' })]);
+        expect(
+          service.identifierValueMetadataMap.get('rasterTopic')?.decimalPlaces,
+        ).toBeUndefined();
+      });
+
+      it.each([[-1], [1.5], ['2'], [null], [true], [MAX_DECIMAL_PLACES + 1]])(
+        'rejects %p',
+        async (value) => {
+          await expect(
+            compileWith([topicWithSource({}, { decimalPlaces: value })]),
+          ).rejects.toThrow(InternalServerErrorException);
+        },
+      );
+
+      it.each([['m'], [null], [[]]])(
+        'rejects %p as __valueMetadata__',
+        async (metadata) => {
+          await expect(
+            compileWith([topicWithSource({}, metadata)]),
+          ).rejects.toThrow(InternalServerErrorException);
+        },
+      );
+    });
+
+    describe('source level', () => {
+      it.each([0, 3, MAX_DECIMAL_PLACES])(
+        'accepts the integer %i',
+        async (n) => {
+          await expect(
+            compileWith([topicWithSource({ decimalPlaces: n })]),
+          ).resolves.toBeDefined();
+        },
+      );
+
+      it.each([[-1], [1.5], ['2'], [null], [MAX_DECIMAL_PLACES + 1]])(
+        'rejects %p',
+        async (value) => {
+          await expect(
+            compileWith([topicWithSource({ decimalPlaces: value })]),
+          ).rejects.toThrow(InternalServerErrorException);
+        },
+      );
+    });
+
+    describe('getDecimalPlaces', () => {
+      const decimalPlacesOf = (service: GeneralService) =>
+        service.getDecimalPlaces(
+          'rasterTopic',
+          service.getSourceForIdentifier('rasterTopic'),
+        );
+
+      it('prefers the source value over the topic value', async () => {
+        const service = await compileWith([
+          topicWithSource({ decimalPlaces: 3 }, { decimalPlaces: 1 }),
+        ]);
+        expect(decimalPlacesOf(service)).toBe(3);
+      });
+
+      it('treats a source value of 0 as configured instead of falling back', async () => {
+        const service = await compileWith([
+          topicWithSource({ decimalPlaces: 0 }, { decimalPlaces: 2 }),
+        ]);
+        expect(decimalPlacesOf(service)).toBe(0);
+      });
+
+      it('falls back to the topic value', async () => {
+        const service = await compileWith([
+          topicWithSource({}, { decimalPlaces: 1 }),
+        ]);
+        expect(decimalPlacesOf(service)).toBe(1);
+      });
+
+      it('returns undefined when nothing is configured', async () => {
+        const service = await compileWith([topicWithSource()]);
+        expect(decimalPlacesOf(service)).toBeUndefined();
+      });
+    });
+
+    describe('topics output', () => {
+      it('exposes decimalPlaces, a source value overrides the topic value', async () => {
+        const service = await compileWith([
+          topicWithSource(
+            { decimalPlaces: 3 },
+            { unit: 'm', decimalPlaces: 1 },
+          ),
+        ]);
+        const [info] = service.getAllTopicsInformation();
+        expect(info.valueMetadata).toMatchObject({
+          unit: 'm',
+          decimalPlaces: 3,
+        });
+      });
+
+      it('keeps decimalPlaces 0', async () => {
+        const service = await compileWith([
+          topicWithSource({}, { decimalPlaces: 0 }),
+        ]);
+        const [info] = service.getAllTopicsInformation();
+        expect(info.valueMetadata).toMatchObject({ decimalPlaces: 0 });
+      });
     });
   });
 });

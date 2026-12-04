@@ -41,6 +41,7 @@ describe('TopicsService', () => {
     const heights = topics.find((t) => t.identifiers.includes('hoehe_r'));
     expect(heights?.valueMetadata).toEqual({
       unit: 'm',
+      decimalPlaces: 2,
       verticalDatum: 'DHHN2016',
     });
   });
