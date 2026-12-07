@@ -6,6 +6,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+
+- Optional `decimalPlaces` (integer 0-15) in `__valueMetadata__` of a topic and on each source in `topic.json`. `valuesAtPoint` rounds the returned values to this number of decimal places; a source value overrides the topic value. The setting is listed in `valueMetadata.decimalPlaces` of the `/topics` response, and every `valuesAtPoint` feature carries it as `__decimalPlaces` (#297).
+- `nearestNeighbour` has three optional parameters. On the one hand there is `minDistanceToNeighbour` (distance in meters) which excludes features closer to the input geometry than the given distance. `Count` still limits the features that have a valid distance. On the other hand there are `polygonExcludesInnerFeatures` and `polygonExcludesEntirelyInnerFeatures` which are exclusively for polygons as input geometries. `polygonExcludesInnerFeatures` excludes features that have any part inside the input polygon. `polygonExcludesEntirelyInnerFeatures` excludes features, that are entirely inside the input polygon (geometries that only intersect with the border of the Polygon are not excluded). These parameters are mutually exclusive (only one of them can be enabled at a time) and can only be used, if `minDistanceToNeighbour` is 0 or undefined (#287).
+
 ### Changed
 
 - Coordinate transformation failures on `transformEsriJSONToGeoJSON` that are not caused by an unknown EPSG code now answer 500 with the message `Coordinate transformation failed` instead of 400 with `Coordinates are not valid`. `transformGeoJSONToEsriJSON` already answered 500 in this case and now uses the same message (#289).
