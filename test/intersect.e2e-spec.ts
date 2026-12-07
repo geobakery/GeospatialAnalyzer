@@ -7,7 +7,12 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { setUpOpenAPIAndValidation } from '../src/app-init';
 import { createE2eTestModules } from './helpers/database.helper';
 import { EsriPolygonDto } from '../src/general/dto/esri-geometry.dto';
-import { GeoJSONPoint } from '../src/general/dto/geo-geometry.dto';
+import { EsriJsonDto } from '../src/general/dto/esri-json.dto';
+import {
+  GeoJSONLineString,
+  GeoJSONPoint,
+  GeoJSONPolygon,
+} from '../src/general/dto/geo-geometry.dto';
 import { IntersectParameterDto } from '../src/general/dto/parameter.dto';
 import { GeneralModule } from '../src/general/general.module';
 import { IntersectController } from '../src/intersect/intersect.controller';
@@ -428,5 +433,50 @@ describe('IntersectController (e2e)', () => {
     expect(resultWithBuffer.statusCode).toBe(200);
     const withBuffer = await getGeoJSONFeatureFromResponse(resultWithBuffer);
     expect(withBuffer.length).toBeGreaterThan(withoutBuffer.length);
+  });
+
+  describe('empty geometries', () => {
+    it.each<[string, GeoJSONLineString | GeoJSONPolygon]>([
+      ['a polygon with an empty ring', { type: 'Polygon', coordinates: [[]] }],
+      ['a polygon without rings', { type: 'Polygon', coordinates: [] }],
+      [
+        'a line string without coordinates',
+        { type: 'LineString', coordinates: [] },
+      ],
+      [
+        'a line string with a single position',
+        { type: 'LineString', coordinates: [[13.75, 51.07]] },
+      ],
+    ])('rejects GeoJSON %s with 400', async (_name, geometry) => {
+      const result = await app.inject({
+        method: POST,
+        url: URL_START + INTERSECT_URL,
+        payload: getGeoJSONFeature({ fixGeometry: geometry }),
+        headers: HEADERS_JSON,
+      });
+      expect(result.statusCode).toBe(HttpStatus.BAD_REQUEST);
+      expect(JSON.parse(result.payload).message).toBe('Invalid user input');
+    });
+
+    it.each<[string, EsriJsonDto['geometry']]>([
+      ['no rings', { rings: [], spatialReference: { wkid: 25833 } }],
+      ['an empty ring', { rings: [[]], spatialReference: { wkid: 25833 } }],
+      ['no paths', { paths: [], spatialReference: { wkid: 25833 } }],
+      ['an empty path', { paths: [[]], spatialReference: { wkid: 25833 } }],
+    ])(
+      'rejects an EsriJSON geometry with %s with 400',
+      async (_name, geometry) => {
+        const result = await app.inject({
+          method: POST,
+          url: URL_START + INTERSECT_URL,
+          payload: getEsriJSONFeature({
+            fixGeometry: [{ geometry, attributes: {} }],
+          }),
+          headers: HEADERS_JSON,
+        });
+        expect(result.statusCode).toBe(HttpStatus.BAD_REQUEST);
+        expect(JSON.parse(result.payload).message).toBe('Invalid user input');
+      },
+    );
   });
 });
