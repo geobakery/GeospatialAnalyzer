@@ -13,6 +13,8 @@ import {
   QUERY_FEATURE_INDEX,
   QUERY_INTERPOLATION_DISTANCE_INDEX,
   STANDARD_SRID,
+  STANDARD_CRS,
+  MAX_LINE_LENGTH_METERS,
 } from '../general/general.constants';
 import { topicDefinitionOutside } from '../general/general.interface';
 import {
@@ -41,25 +43,23 @@ export class ValuesAtGridService extends GeospatialService<ValuesAtGridParameter
   protected override async handleLogicalRequest(
     queryBuilder: SelectQueryBuilder<unknown>,
     logicalRequest: GeospatialLogicalRequest,
+    request: ValuesAtGridParameterDto,
   ): Promise<void> {
     const geometryType = logicalRequest.feature.geometry?.type;
-
+    const outSrid = request.outSRS || STANDARD_CRS;
     if (geometryType === 'LineString') {
-      this.handleLineStringRequest(queryBuilder, logicalRequest);
+      await this.handleLineStringRequest(queryBuilder, logicalRequest, outSrid);
       return;
     }
-
     if (geometryType === 'Polygon') {
-      await this.handlePolygonRequest(queryBuilder, logicalRequest);
+      await this.handlePolygonRequest(queryBuilder, logicalRequest, outSrid);
       return;
     }
-
     if (geometryType !== 'Point') {
       throw new BadRequestException(
         `valuesAtPoint currently supports Point, LineString and Polygon geometries, got "${geometryType}"`,
       );
     }
-
     this.handlePointRequest(queryBuilder, logicalRequest);
   }
 
@@ -119,24 +119,27 @@ export class ValuesAtGridService extends GeospatialService<ValuesAtGridParameter
     );
   }
 
-  private handleLineStringRequest(
+  private async handleLineStringRequest(
     queryBuilder: SelectQueryBuilder<unknown>,
     logicalRequest: GeospatialLogicalRequest,
-  ): void {
+    outSrid: number,
+  ): Promise<void> {
     const { fieldsToQuery, topicIndex, feature, featureIndex } = logicalRequest;
-
     const sources = this.generalService.getMultipleDBNamesForIdentifier(
       logicalRequest.topic,
     );
-
     const params = {};
     const profileQueries = [];
 
     const featureParam = `${QUERY_FEATURE_INDEX}${featureIndex}`;
-    queryBuilder.setParameter(
-      featureParam,
-      STANDARD_SRID + geojsonToWKT(feature.geometry),
-    );
+    const featureEwkt = STANDARD_SRID + geojsonToWKT(feature.geometry);
+    queryBuilder.setParameter(featureParam, featureEwkt);
+
+    // The length depends on the feature only, so checking it for the first topic suffices.
+    if (topicIndex === 0) {
+      await this.assertLineLengthWithinLimit(featureEwkt);
+    }
+
     const interpolationDistanceParam = `${QUERY_INTERPOLATION_DISTANCE_INDEX}${featureIndex}`;
     queryBuilder.setParameter(
       interpolationDistanceParam,
@@ -144,28 +147,41 @@ export class ValuesAtGridService extends GeospatialService<ValuesAtGridParameter
     );
 
     for (const [sourceIndex, source] of sources.entries()) {
+      const decimalPlaces = this.generalService.getDecimalPlaces(
+        logicalRequest.topic,
+        source,
+      );
       const profileExpr = this.adapter.getLineValueProfile(
         { raw: true, value: `:${featureParam}` },
         { raw: true, value: `:${interpolationDistanceParam}` },
         source.source,
         source.srid,
+        outSrid,
+        decimalPlaces,
       );
 
       const topicSourceParameterName = `topic_${topicIndex}_source_name_${sourceIndex}`;
       const profileQueryBuilder = queryBuilder
         .createQueryBuilder()
-        .from('(SELECT 1)', 'line_value_profile_source')
+        // Evaluated once here; valueStats and valueProfile are read from its result.
+        .from(`(SELECT ${profileExpr} AS profile)`, 'line_value_profile_source')
         .setParameter(topicSourceParameterName, source.name)
         .addSelect(`:${topicSourceParameterName}`, SOURCE_NAME_PROPERTY)
-        .addSelect(`(${profileExpr})->'valueStats'`, DB_VALUE_STATS_NAME)
-        .addSelect(`(${profileExpr})->'valueProfile'`, DB_VALUE_PROFILE_NAME);
+        .addSelect(
+          `line_value_profile_source.profile->'valueStats'`,
+          DB_VALUE_STATS_NAME,
+        )
+        .addSelect(
+          `line_value_profile_source.profile->'valueProfile'`,
+          DB_VALUE_PROFILE_NAME,
+        );
 
       this.adapter.injectGeometryField(profileQueryBuilder);
       fieldsToQuery.forEach((field) => profileQueryBuilder.addSelect(field));
-
       profileQueries.push(profileQueryBuilder.getQuery());
       Object.assign(params, profileQueryBuilder.getParameters());
     }
+
     queryBuilder.setParameters(params);
     queryBuilder.from(
       this.adapter.unionAll(profileQueries),
@@ -176,48 +192,36 @@ export class ValuesAtGridService extends GeospatialService<ValuesAtGridParameter
   private async handlePolygonRequest(
     queryBuilder: SelectQueryBuilder<unknown>,
     logicalRequest: GeospatialLogicalRequest,
+    outSrid: number,
   ): Promise<void> {
     const { fieldsToQuery, topicIndex, feature, featureIndex } = logicalRequest;
-
     const sources = this.generalService.getMultipleDBNamesForIdentifier(
       logicalRequest.topic,
     );
-
     const params = {};
     const statsQueries = [];
 
     const featureParam = `${QUERY_FEATURE_INDEX}${featureIndex}`;
-    queryBuilder.setParameter(
-      featureParam,
-      STANDARD_SRID + geojsonToWKT(feature.geometry),
-    );
-
-    // Validate polygon before executing the statistics query
     const featureEwkt = STANDARD_SRID + geojsonToWKT(feature.geometry);
-
     queryBuilder.setParameter(featureParam, featureEwkt);
 
-    const validationQuery = this.adapter.getGeometryValidation({
-      raw: true,
-      value: `:${featureParam}`,
-    });
-
-    const validationResult = await this.dataSource.query(validationQuery, [
-      featureEwkt,
-    ]);
-
-    if (!validationResult[0].is_valid) {
-      throw new BadRequestException(
-        `The provided Polygon geometry is invalid: ${validationResult[0].reason}`,
-      );
+    // Validity depends on the feature only, so checking it for the first topic suffices.
+    if (topicIndex === 0) {
+      await this.assertPolygonValid(featureEwkt);
     }
 
     for (const [sourceIndex, source] of sources.entries()) {
+      const decimalPlaces = this.generalService.getDecimalPlaces(
+        logicalRequest.topic,
+        source,
+      );
       const statsExpr = this.adapter.getPolygonValueStats(
         { raw: true, value: `:${featureParam}` },
         source.source,
         source.name,
         source.srid,
+        outSrid,
+        decimalPlaces,
       );
 
       const topicSourceParameterName = `topic_${topicIndex}_source_name_${sourceIndex}`;
@@ -230,15 +234,42 @@ export class ValuesAtGridService extends GeospatialService<ValuesAtGridParameter
 
       this.adapter.injectGeometryField(statsQueryBuilder);
       fieldsToQuery.forEach((field) => statsQueryBuilder.addSelect(field));
-
       statsQueries.push(statsQueryBuilder.getQuery());
       Object.assign(params, statsQueryBuilder.getParameters());
     }
+
     queryBuilder.setParameters(params);
     queryBuilder.from(
       this.adapter.unionAll(statsQueries),
       this.adapter.getJsonRecordAlias(),
     );
+  }
+
+  private async assertPolygonValid(featureEwkt: string): Promise<void> {
+    const [result] = await this.dataSource.query(
+      this.adapter.getGeometryValidation({ raw: true, value: '$1' }),
+      [featureEwkt],
+    );
+    if (!result.is_valid) {
+      throw new BadRequestException(
+        `The provided Polygon geometry is invalid: ${result.reason}`,
+      );
+    }
+  }
+
+  private async assertLineLengthWithinLimit(
+    featureEwkt: string,
+  ): Promise<void> {
+    const [result] = await this.dataSource.query(
+      this.adapter.getGeodeticLength({ raw: true, value: '$1' }),
+      [featureEwkt],
+    );
+    const length = Number(result.length_meters);
+    if (length > MAX_LINE_LENGTH_METERS) {
+      throw new BadRequestException(
+        `The provided LineString is ${Math.round(length)} m long, the maximum is ${MAX_LINE_LENGTH_METERS} m`,
+      );
+    }
   }
 
   private getValueArRasterString(

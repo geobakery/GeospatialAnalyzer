@@ -4,6 +4,7 @@ import { ValuesAtGridService } from './values-at-grid.service';
 import { GeneralService } from '../general/general.service';
 import { TransformService } from '../transform/transform.service';
 import { PostgresService } from '../general/adapter/postgres.service';
+import { MAX_LINE_LENGTH_METERS } from '../general/general.constants';
 
 function makeFakeQueryBuilder() {
   const params: Record<string, unknown> = {};
@@ -82,6 +83,8 @@ describe('ValuesAtGridService – geometry type handling', () => {
         {
           is_valid: true,
           reason: 'Valid Geometry',
+          length_meters: 100,
+          version: '3.5.0',
         },
       ]),
     } as unknown as DataSource;
@@ -245,5 +248,53 @@ describe('ValuesAtGridService – geometry type handling', () => {
     const sql = capturedQb.getQuery();
     expect(sql).toMatch(/ga\.dgm_r/i);
     expect(sql).toMatch(/ga\.dom_r/i);
+  });
+  it('rejects a LineString longer than the maximum with a 400 error', async () => {
+    (dataSource.query as jest.Mock).mockResolvedValue([
+      { length_meters: MAX_LINE_LENGTH_METERS + 1 },
+    ]);
+    await expect(
+      service.handleRequest(
+        buildRequest({
+          type: 'LineString',
+          coordinates: [
+            [13.0, 51.0],
+            [14.0, 51.0],
+          ],
+        }) as any,
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('validates a Polygon once per feature, not once per topic', async () => {
+    await service.handleRequest({
+      ...buildRequest({
+        type: 'Polygon',
+        coordinates: [
+          [
+            [13.78, 51.03],
+            [13.79, 51.03],
+            [13.79, 51.04],
+            [13.78, 51.03],
+          ],
+        ],
+      }),
+      topics: ['hoehe_r', 'hoehe_r'],
+    } as any);
+    const validationCalls = (dataSource.query as jest.Mock).mock.calls.filter(
+      ([sql]) => /ST_IsValid/i.test(sql),
+    );
+    expect(validationCalls).toHaveLength(1);
+  });
+
+  it('returns line profile coordinates in the requested outSRS', () => {
+    const sql = new PostgresService().getLineValueProfile(
+      { raw: true, value: ':f' },
+      { raw: true, value: ':d' },
+      'ga.dgm_r',
+      25833,
+      4326,
+    );
+    expect(sql).toMatch(/ST_Transform\(sp\.pt, 4326\)/);
   });
 });

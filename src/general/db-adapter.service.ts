@@ -50,15 +50,21 @@ export abstract class DbAdapterService {
     interpolationDistance: SqlParameter,
     sourceTable: string,
     srid: number,
+    outSrid: number,
+    decimalPlaces?: number,
   ): string;
 
   abstract getGeometryValidation(feature: SqlParameter): string;
+
+  abstract getGeodeticLength(feature: SqlParameter): string;
 
   abstract getPolygonValueStats(
     feature: SqlParameter,
     sourceTable: string,
     sourceAlias: string,
     srid: number,
+    outSrid: number,
+    decimalPlaces?: number,
   ): string;
 
   abstract transformFeature(featureWkt: SqlParameter, toCrs: number): string;

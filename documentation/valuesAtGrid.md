@@ -19,6 +19,11 @@ The accuracy depends on the used PostGIS version (if parameter `touched` of ST_C
 
 Raster sources must define a NoData value. Tiles that lie completely inside the Polygon are used without clipping, so cells without data would otherwise be counted as real values (e.g. -9999 in min, sum and mean).
 
+All coordinates in the response (`location` in `valueProfile`, entries of `minLocations` and `maxLocations`) are `[x, y]` pairs in the requested `outSRS`.
+Limits:
+- A LineString longer than 50000 m (geodetic) is rejected with HTTP 400.
+- `minLocations` and `maxLocations` contain at most 100 locations each (sorted by x, then y), even if more pixels share the extreme value.
+
 ## Examples
 
 Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:

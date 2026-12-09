@@ -37,6 +37,10 @@ export const MAX_DECIMAL_PLACES = 15;
 
 export const LINE_INTERPOLATION_DISTANCE_METERS = 10;
 export const QUERY_INTERPOLATION_DISTANCE_INDEX = 'interpolation_distance_';
+/** Longest LineString (geodetic, in meters) accepted by valuesAtGrid. */
+export const MAX_LINE_LENGTH_METERS = 50000;
+/** Maximum number of entries in minLocations and maxLocations. */
+export const MAX_EXTREMUM_LOCATIONS = 100;
 
 /**
  * Order of the keys of a statistics object in the response (line profile and

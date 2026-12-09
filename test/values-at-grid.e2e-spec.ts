@@ -163,6 +163,19 @@ describe('ValuesAtGridController (e2e)', () => {
     });
   });
 
+  describe('decimalPlaces rounding in the database', () => {
+    it('has data for the test point', () => {
+      expect(typeof valueReference).toBe('number');
+      expect(Number.isFinite(valueReference)).toBe(true);
+    });
+
+    describe.each([0, 1, 2, 3])('with %i decimal places', (places: number) => {
+      it('rounds the value at a point', async () => {
+        expectRoundedTo(await valuesAtGridRaw(places), valueReference, places);
+      });
+    });
+  });
+
   describe('Point input', () => {
     it('returns values for both configured sources without geometry', async () => {
       const input = await getGeoJSONFeature({
@@ -326,16 +339,92 @@ describe('ValuesAtGridController (e2e)', () => {
     });
   });
 
-  describe('decimalPlaces rounding in the database', () => {
-    it('has data for the test point', () => {
-      expect(typeof valueReference).toBe('number');
-      expect(Number.isFinite(valueReference)).toBe(true);
+  describe('LineString input', () => {
+    it('returns a value profile and statistics for both sources', async () => {
+      const payload: ValuesAtGridParameterDto = {
+        topics: ['hoehe_r'],
+        inputGeometries: [
+          {
+            type: 'Feature',
+            geometry: {
+              type: 'LineString',
+              coordinates: [
+                [13.786, 51.063],
+                [13.786, 51.06305],
+              ],
+            },
+            properties: {},
+          },
+        ],
+        outputFormat: 'geojson',
+        returnGeometry: false,
+        outSRS: 4326,
+      };
+
+      const result = await postGeoJSON(payload);
+
+      await testStatus200('/POST valuesAtGrid LineString', result);
+
+      const features = JSON.parse(result.payload) as any[];
+
+      expect(features).toHaveLength(2);
+
+      for (const feature of features) {
+        expectFeatureWithoutGeometry(feature);
+
+        const profile = feature.properties?.valueProfile;
+        const stats = feature.properties?.valueStats;
+
+        expect(profile).toBeDefined();
+        expect(stats).toBeDefined();
+
+        expect(Array.isArray(profile)).toBe(true);
+        expect(profile.length).toBeGreaterThanOrEqual(2);
+
+        const points = profile;
+
+        expect(stats.count).toBe(points.length);
+
+        expect(stats.countWithValue + stats.countNoValue).toBe(stats.count);
+
+        for (const key of ['min', 'max', 'mean', 'sum']) {
+          expect(typeof stats[key]).toBe('number');
+        }
+
+        expect(stats.min).toBeLessThanOrEqual(stats.mean);
+        expect(stats.mean).toBeLessThanOrEqual(stats.max);
+
+        const indices = points.map((point: { index: number }) => point.index);
+
+        expect(indices).toEqual([...indices].sort((a, b) => a - b));
+      }
+
+      expect(
+        features.map((feature) => feature.properties.__name).sort(),
+      ).toEqual(['gelaendehoehe_dgm', 'oberflaechenhoehe_dom'].sort());
     });
 
-    describe.each([0, 1, 2, 3])('with %i decimal places', (places: number) => {
-      it('rounds the value at a point', async () => {
-        expectRoundedTo(await valuesAtGridRaw(places), valueReference, places);
-      });
+    it('rejects a LineString longer than the maximum with status 400', async () => {
+      const result = await postGeoJSON({
+        topics: ['hoehe_r'],
+        inputGeometries: [
+          {
+            type: 'Feature',
+            geometry: {
+              type: 'LineString',
+              coordinates: [
+                [13.0, 51.0],
+                [14.0, 51.0],
+              ],
+            },
+            properties: {},
+          },
+        ],
+        outputFormat: 'geojson',
+        returnGeometry: false,
+        outSRS: 4326,
+      } as ValuesAtGridParameterDto);
+      expect(result.statusCode).toBe(400);
     });
   });
 
@@ -403,6 +492,48 @@ describe('ValuesAtGridController (e2e)', () => {
       const result = await postGeoJSON(payload);
 
       expect(result.statusCode).toBe(400);
+    });
+  });
+
+  describe('coordinates in outSRS', () => {
+    it('returns min/max locations in the requested outSRS', async () => {
+      const result = await app.inject({
+        method: POST,
+        url: URL_START + VALUES_AT_GRID_URL,
+        headers: HEADERS_JSON,
+        payload: {
+          inputGeometries: [
+            {
+              geometry: {
+                rings: [
+                  [
+                    [414418, 5653903],
+                    [414560, 5653903],
+                    [414560, 5654100],
+                    [414418, 5654100],
+                    [414418, 5653903],
+                  ],
+                ],
+                spatialReference: { wkid: 25833 },
+              },
+              attributes: {},
+            },
+          ],
+          topics: ['hoehe_r'],
+          returnGeometry: false,
+          outputFormat: 'esrijson',
+          outSRS: 25833,
+        },
+      });
+      expect(result.statusCode).toBe(200);
+      for (const feature of JSON.parse(result.payload) as any[]) {
+        const { minLocations, maxLocations } = feature.attributes.valueStats;
+        expect(minLocations.length).toBeGreaterThan(0);
+        for (const [x, y] of [...minLocations, ...maxLocations]) {
+          expect(x).toBeGreaterThan(100000);
+          expect(y).toBeGreaterThan(5000000);
+        }
+      }
     });
   });
 });

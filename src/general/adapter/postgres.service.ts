@@ -1,7 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { SelectQueryBuilder } from 'typeorm';
 import { DbAdapterService, SqlParameter } from '../db-adapter.service';
-import { DB_GEOMETRY_NAME, MAX_DECIMAL_PLACES } from '../general.constants';
+import {
+  DB_GEOMETRY_NAME,
+  MAX_DECIMAL_PLACES,
+  MAX_EXTREMUM_LOCATIONS,
+} from '../general.constants';
 
 @Injectable()
 export class PostgresService extends DbAdapterService {
@@ -20,6 +24,23 @@ export class PostgresService extends DbAdapterService {
   }
 
   private clipTouchedArg = '';
+
+  private roundIfConfigured(
+    expression: string,
+    decimalPlaces?: number,
+  ): string {
+    return decimalPlaces === undefined
+      ? expression
+      : this.roundValue(expression, decimalPlaces);
+  }
+
+  private assertSrid(srid: number): number {
+    // ends up in the SQL text
+    if (!Number.isInteger(srid) || srid <= 0) {
+      throw new Error(`Invalid SRID: ${srid}`);
+    }
+    return srid;
+  }
 
   override configureClipTouchedSupport(supported: boolean): void {
     this.clipTouchedArg = supported ? ', true' : '';
@@ -49,9 +70,7 @@ export class PostgresService extends DbAdapterService {
     decimalPlaces?: number,
   ): string {
     const value = `ST_value(${raster.value}, ${point.value})`;
-    return decimalPlaces === undefined
-      ? value
-      : this.roundValue(value, decimalPlaces);
+    return this.roundIfConfigured(value, decimalPlaces);
   }
 
   /**
@@ -61,6 +80,7 @@ export class PostgresService extends DbAdapterService {
    * that contains it, found via the spatial index of the source table.
    *
    * Points without raster coverage yield `value: null`.
+   * `location` is returned in `outSrid`.
    */
 
   override getLineValueProfile(
@@ -68,7 +88,12 @@ export class PostgresService extends DbAdapterService {
     interpolationDistance: SqlParameter,
     sourceTable: string,
     srid: number,
+    outSrid: number,
+    decimalPlaces?: number,
   ): string {
+    const r = (expression: string) =>
+      this.roundIfConfigured(expression, decimalPlaces); // [C1]
+    const out = this.assertSrid(outSrid); // [C3]
     const lineGeometry = `ST_LineMerge(${feature.value}::geometry)`;
 
     return `(
@@ -201,10 +226,9 @@ export class PostgresService extends DbAdapterService {
           sp.idx,
           sp.is_vertex,
           sp.distance_from_start,
-          sp.pt AS geom,
-          raster_value.value AS value,
-          ST_X(sp.pt) AS x,
-          ST_Y(sp.pt) AS y
+          ${r('raster_value.value')} AS value,
+          ST_X(o.geom) AS x,
+          ST_Y(o.geom) AS y
         FROM sample_points sp
         LEFT JOIN LATERAL (
           SELECT
@@ -212,14 +236,17 @@ export class PostgresService extends DbAdapterService {
           FROM ${sourceTable}
           WHERE ST_Intersects(rast, sp.pt)
         ) raster_value ON TRUE
+        CROSS JOIN LATERAL (
+          SELECT ST_Transform(sp.pt, ${out}) AS geom
+        ) o
       )
       SELECT json_build_object(
         'valueStats', json_build_object(
-          'min', MIN(value),
-          'max', MAX(value),
-          'sum', SUM(value),
-          'mean', AVG(value),
-          'stddev', STDDEV_POP(value),
+          'min', ${r('MIN(value)')},
+          'max', ${r('MAX(value)')},
+          'sum', ${r('SUM(value)')},
+          'mean', ${r('AVG(value)')},
+          'stddev', ${r('STDDEV_POP(value)')},
           'count', COUNT(*),
           'countWithValue', COUNT(value),
           'countNoValue', COUNT(*) - COUNT(value)
@@ -239,15 +266,19 @@ export class PostgresService extends DbAdapterService {
     )`;
   }
 
-  override getGeometryValidation(): string {
+  override getGeometryValidation(feature: SqlParameter): string {
     return `
       SELECT
         ST_IsValid(geom) AS is_valid,
         ST_IsValidReason(geom) AS reason
       FROM (
-        SELECT ST_GeomFromEWKT($1) AS geom
+        SELECT ST_GeomFromEWKT(${feature.value}) AS geom
       ) input
     `;
+  }
+
+  override getGeodeticLength(feature: SqlParameter): string {
+    return `SELECT ST_Length(ST_GeomFromEWKT(${feature.value})::geography) AS length_meters`;
   }
 
   override getPolygonValueStats(
@@ -255,7 +286,12 @@ export class PostgresService extends DbAdapterService {
     sourceTable: string,
     sourceAlias: string,
     srid: number,
+    outSrid: number,
+    decimalPlaces?: number,
   ): string {
+    const r = (expression: string) =>
+      this.roundIfConfigured(expression, decimalPlaces); // [C1]
+    const out = this.assertSrid(outSrid); // [C3]
     const polygon = `ST_Transform(${feature.value}::text, ${srid})`;
 
     return `(
@@ -338,7 +374,7 @@ export class PostgresService extends DbAdapterService {
           c.has_min,
           c.has_max,
           p.val AS value,
-          ST_Transform(p.geom, 4326) AS geom
+          ST_Transform(p.geom, ${out}) AS geom
         FROM candidates c
         CROSS JOIN LATERAL ST_PixelAsCentroids(c.rast, 1, true) p
       ),
@@ -366,11 +402,11 @@ export class PostgresService extends DbAdapterService {
       )
 
       SELECT json_build_object(
-        'min', (stats).min,
-        'max', (stats).max,
-        'sum', (stats).sum,
-        'mean', (stats).mean,
-        'stddev', (stats).stddev,
+        'min', ${r('(stats).min')},
+        'max', ${r('(stats).max')},
+        'sum', ${r('(stats).sum')},
+        'mean', ${r('(stats).mean')},
+        'stddev', ${r('(stats).stddev')},
 
         'count', total_count,
         'countWithValue', count_with_value,
@@ -379,33 +415,31 @@ export class PostgresService extends DbAdapterService {
         'minLocations', (
           SELECT COALESCE(
             json_agg(
-              json_build_object(
-                'type', 'Point',
-                'coordinates', json_build_array(
-                  ST_X(geom),
-                  ST_Y(geom)
-                )
-              )
+              json_build_array(ST_X(geom), ST_Y(geom))
+              ORDER BY ST_X(geom), ST_Y(geom)
             ),
             '[]'::json
           )
-          FROM min_locations
+          FROM (
+            SELECT geom FROM min_locations
+            ORDER BY ST_X(geom), ST_Y(geom)
+            LIMIT ${MAX_EXTREMUM_LOCATIONS}
+          ) limited
         ),
 
         'maxLocations', (
           SELECT COALESCE(
             json_agg(
-              json_build_object(
-                'type', 'Point',
-                'coordinates', json_build_array(
-                  ST_X(geom),
-                  ST_Y(geom)
-                )
-              )
+              json_build_array(ST_X(geom), ST_Y(geom))
+              ORDER BY ST_X(geom), ST_Y(geom)
             ),
             '[]'::json
           )
-          FROM max_locations
+          FROM (
+            SELECT geom FROM max_locations
+            ORDER BY ST_X(geom), ST_Y(geom)
+            LIMIT ${MAX_EXTREMUM_LOCATIONS}
+          ) limited
         )
       )
       FROM counts
