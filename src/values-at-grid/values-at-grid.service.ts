@@ -140,6 +140,9 @@ export class ValuesAtGridService extends GeospatialService<ValuesAtGridParameter
       await this.assertLineLengthWithinLimit(featureEwkt);
     }
 
+    // Version dependent SQL (ST_Clip `touched`), detected once on first use.
+    await this.adapter.configure(this.dataSource);
+
     const interpolationDistanceParam = `${QUERY_INTERPOLATION_DISTANCE_INDEX}${featureIndex}`;
     queryBuilder.setParameter(
       interpolationDistanceParam,

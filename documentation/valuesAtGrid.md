@@ -6,7 +6,7 @@ In this document we will describe important and good-to-know facts about the val
 
 Returns values of a grid that is covered by the transferred geometry.
 
-If `decimalPlaces` is configured for the topic or the source (see [Value metadata in responses](#value-metadata-in-responses)), each value is rounded to this number of decimal places. Otherwise the value is returned unrounded.
+If `decimalPlaces` is configured for the topic or the source (see [Value metadata in responses](#value-metadata-in-responses)), the returned values are rounded to this number of decimal places. This applies to the value of a Point, to every `value` of the `valueProfile` of a LineString and to `min`, `max`, `sum`, `mean` and `stddev` of `valueStats`. Otherwise the values are returned unrounded.
 
 For a **Point**, the service returns the value at the given location.
 
@@ -62,7 +62,7 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
     "geometry": null,
     "properties": {
       "__name": "gelaendehoehe_dgm",
-      "height": 115.64108276367188,
+      "height": 115.64,
       ...
     }
   },
@@ -71,7 +71,7 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
     "geometry": null,
     "properties": {
       "__name": "oberflaechenhoehe_dom",
-      "height": 127.56602478027344,
+      "height": 127.57,
       ...
     }
   }
@@ -116,11 +116,11 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
         "properties": {
             "__name": "gelaendehoehe_dgm",
             "valueStats": {
-                "min": 371.94775390625,
-                "max": 372.6474304199219,
-                "sum": 1116.8427124023438,
-                "mean": 372.28090413411456,
-                "stddev": 0.28661504598660276,
+                "min": 371.95,
+                "max": 372.64,
+                "sum": 1116.84,
+                "mean": 372.28,
+                "stddev": 0.286,
                 "count": 4,
                 "countWithValue": 2,
                 "countNoValue": 2
@@ -128,7 +128,7 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
             "valueProfile": [
                 {
                     "index": 0,
-                    "value": 371.94775390625,
+                    "value": 371.947,
                     "isVertex": true,
                     "location": [
                         425975.81727102626,
@@ -157,11 +157,11 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
         "properties": {
             "__name": "oberflaechenhoehe_dom",
             "valueStats": {
-                "min": 373.4881286621094,
-                "max": 395.2237548828125,
-                "sum": 1156.7366638183594,
-                "mean": 385.5788879394531,
-                "stddev": 9.04050713118875,
+                "min": 373.48,
+                "max": 395.22,
+                "sum": 1156.73,
+                "mean": 385.57,
+                "stddev": 9.040,
                 "count": 4,
                 "countWithValue": 2,
                 "countNoValue": 2
@@ -169,7 +169,7 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
             "valueProfile": [
                 {
                     "index": 0,
-                    "value": 395.2237548828125,
+                    "value": 395.223,
                     "isVertex": true,
                     "location": [
                         435975.81727102626,
@@ -238,11 +238,11 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
         "properties": {
             "__name": "gelaendehoehe_dgm",
             "valueStats": {
-                "min": 364.18768310546875,
-                "max": 398.1256103515625,
-                "sum": 4540097.425750732,
-                "mean": 377.1471528286038,
-                "stddev": 7.874672024958552,
+                "min": 364.18,
+                "max": 398.12,
+                "sum": 4540097.42,
+                "mean": 377.14,
+                "stddev": 7.874,
                 "count": 24096,
                 "countWithValue": 12038,
                 "countNoValue": 12058,
@@ -274,11 +274,11 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
         "properties": {
             "__name": "oberflaechenhoehe_dom",
             "valueStats": {
-                "min": 364.40093994140625,
-                "max": 426.77252197265625,
-                "sum": 4745363.548461914,
-                "mean": 393.3817084027119,
-                "stddev": 14.894816949577747,
+                "min": 364.40,
+                "max": 426.77,
+                "sum": 4745363.54,
+                "mean": 393.38,
+                "stddev": 14.894,
                 "count": 24096,
                 "countWithValue": 12063,
                 "countNoValue": 12033,
@@ -341,14 +341,14 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
   {
     "attributes": {
       "__name": "gelaendehoehe_dgm",
-      "height": 115.6739730834961,
+      "height": 115.63,
       ...
     }
   },
   {
     "attributes": {
       "__name": "oberflaechenhoehe_dom",
-      "height": 128.80447387695312,
+      "height": 128.80,
       ...
     }
   }
@@ -395,11 +395,11 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
     "attributes": {
       "__name": "gelaendehoehe_dgm",
       "valueStats": {
-        "min": 371.94775390625,
-        "max": 372.6474304199219,
-        "sum": 1116.8427124023438,
-        "mean": 372.28090413411456,
-        "stddev": 0.28661504598660276,
+        "min": 371.94,
+        "max": 372.64,
+        "sum": 1116.84,
+        "mean": 372.28,
+        "stddev": 0.286,
         "count": 4,
         "countWithValue": 2,
         "countNoValue": 2
@@ -407,7 +407,7 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
       "valueProfile": [
         {
           "index": 0,
-          "value": 371.94775390625,
+          "value": 371.94,
           "isVertex": true,
           "location": [
                         425975.81727102626,
@@ -434,11 +434,11 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
     "attributes": {
       "__name": "oberflaechenhoehe_dom",
       "valueStats": {
-        "min": 373.4881286621094,
-        "max": 395.2237548828125,
-        "sum": 1156.7366638183594,
-        "mean": 385.5788879394531,
-        "stddev": 9.04050713118875,
+        "min": 373.48,
+        "max": 395.22,
+        "sum": 1156.73,
+        "mean": 385.57,
+        "stddev": 9.040,
         "count": 4,
         "countWithValue": 2,
         "countNoValue": 2
@@ -446,7 +446,7 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
       "valueProfile": [
         {
           "index": 0,
-          "value": 395.2237548828125,
+          "value": 395.22,
           "isVertex": true,
           "location": [
                         435975.81727102626,
@@ -514,11 +514,11 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
     "attributes": {
       "__name": "gelaendehoehe_dgm",
       "valueStats": {
-        "min": 364.18768310546875,
-        "max": 398.1256103515625,
-        "sum": 4540097.425750732,
-        "mean": 377.1471528286038,
-        "stddev": 7.874672024958552,
+        "min": 364.18,
+        "max": 398.12,
+        "sum": 4540097.42,
+        "mean": 377.14,
+        "stddev": 7.874,
         "count": 24096,
         "countWithValue": 12038,
         "countNoValue": 12058,
@@ -548,11 +548,11 @@ Post-call http://localhost:3000/v2/valuesAtPoint with JSON body:
     "attributes": {
       "__name": "oberflaechenhoehe_dom",
       "valueStats": {
-        "min": 364.40093994140625,
-        "max": 426.77252197265625,
-        "sum": 4745363.548461914,
-        "mean": 393.3817084027119,
-        "stddev": 14.894816949577747,
+        "min": 364.40,
+        "max": 426.77,
+        "sum": 4745363.54,
+        "mean": 393.38,
+        "stddev": 14.898,
         "count": 24096,
         "countWithValue": 12063,
         "countNoValue": 12033,

@@ -4,7 +4,10 @@ import { ValuesAtGridService } from './values-at-grid.service';
 import { GeneralService } from '../general/general.service';
 import { TransformService } from '../transform/transform.service';
 import { PostgresService } from '../general/adapter/postgres.service';
-import { MAX_LINE_LENGTH_METERS } from '../general/general.constants';
+import {
+  MAX_DECIMAL_PLACES,
+  MAX_LINE_LENGTH_METERS,
+} from '../general/general.constants';
 
 function makeFakeQueryBuilder() {
   const params: Record<string, unknown> = {};
@@ -95,7 +98,8 @@ describe('ValuesAtGridService – geometry type handling', () => {
       getAndSetGeoID: jest.fn().mockReturnValue('feature-0'),
       identifierAllowedAttributesMap: new Map([['hoehe_r', []]]),
       getMultipleDBNamesForIdentifier: jest.fn().mockReturnValue(sources),
-      getDecimalPlaces: jest.fn().mockReturnValue(undefined), // <- neu
+      getDecimalPlaces: GeneralService.prototype.getDecimalPlaces,
+      identifierValueMetadataMap: new Map(),
       calculateMethode: jest.fn().mockImplementation(async (_args, qb) => {
         capturedQb = qb;
         return [];
@@ -296,5 +300,116 @@ describe('ValuesAtGridService – geometry type handling', () => {
       4326,
     );
     expect(sql).toMatch(/ST_Transform\(sp\.pt, 4326\)/);
+  });
+
+  describe('decimalPlaces', () => {
+    const point = { raw: true as const, value: 'pt' };
+    const raster = { raw: true as const, value: 'rast' };
+
+    describe('getValueAtFeature', () => {
+      const adapter = new PostgresService();
+      it('does not round without decimalPlaces', () => {
+        expect(adapter.getValueAtFeature(point, raster)).toBe(
+          'ST_value(rast, pt)',
+        );
+      });
+      it('rounds to the configured number of places', () => {
+        expect(adapter.getValueAtFeature(point, raster, 2)).toBe(
+          'ROUND((ST_value(rast, pt))::numeric, 2)::double precision',
+        );
+      });
+      it('treats 0 as configured, not as missing', () => {
+        expect(adapter.getValueAtFeature(point, raster, 0)).toContain(
+          '::numeric, 0)',
+        );
+      });
+      it.each([[-1], [1.5], [NaN], [MAX_DECIMAL_PLACES + 1]])(
+        'rejects %p',
+        (value) => {
+          expect(() => adapter.getValueAtFeature(point, raster, value)).toThrow(
+            'decimalPlaces must be an integer',
+          );
+        },
+      );
+    });
+
+    describe('configuration', () => {
+      const configure = (
+        topicLevel: number | undefined,
+        sourceLevels: Array<number | undefined>,
+      ) => {
+        (
+          generalService.getMultipleDBNamesForIdentifier as jest.Mock
+        ).mockReturnValue(
+          sources.map((s, i) => ({ ...s, decimalPlaces: sourceLevels[i] })),
+        );
+        (generalService as any).identifierValueMetadataMap = new Map(
+          topicLevel === undefined
+            ? []
+            : [['hoehe_r', { decimalPlaces: topicLevel }]],
+        );
+      };
+      // Places of every ROUND(..., n) in the generated SQL, in order.
+      const placesIn = (sql: string) =>
+        [...sql.matchAll(/::numeric, (\d+)\)::double precision/g)].map((m) =>
+          Number(m[1]),
+        );
+      const pointGeom = { type: 'Point', coordinates: [13.78, 51.03] };
+
+      it('does not round when nothing is configured', async () => {
+        configure(undefined, [undefined, undefined]);
+        await service.handleRequest(buildRequest(pointGeom) as any);
+        expect(placesIn(capturedQb.getQuery())).toEqual([]);
+      });
+      it('uses the topic level when the source has none', async () => {
+        configure(2, [undefined, undefined]);
+        await service.handleRequest(buildRequest(pointGeom) as any);
+        expect(placesIn(capturedQb.getQuery())).toEqual([2, 2]);
+      });
+      it('a source value overrides the topic value', async () => {
+        configure(1, [3, undefined]);
+        await service.handleRequest(buildRequest(pointGeom) as any);
+        expect(placesIn(capturedQb.getQuery())).toEqual([3, 1]);
+      });
+      it('a source value of 0 overrides the topic value', async () => {
+        configure(2, [0, undefined]);
+        await service.handleRequest(buildRequest(pointGeom) as any);
+        expect(placesIn(capturedQb.getQuery())).toEqual([0, 2]);
+      });
+      it('rounds valueStats and valueProfile of a LineString', async () => {
+        configure(2, [undefined, undefined]);
+        await service.handleRequest(
+          buildRequest({
+            type: 'LineString',
+            coordinates: [
+              [13.78, 51.03],
+              [13.79, 51.04],
+            ],
+          }) as any,
+        );
+        const places = placesIn(capturedQb.getQuery());
+        expect(places.length).toBeGreaterThan(0);
+        expect(new Set(places)).toEqual(new Set([2]));
+      });
+      it('rounds valueStats of a Polygon', async () => {
+        configure(2, [undefined, undefined]);
+        await service.handleRequest(
+          buildRequest({
+            type: 'Polygon',
+            coordinates: [
+              [
+                [13.78, 51.03],
+                [13.79, 51.03],
+                [13.79, 51.04],
+                [13.78, 51.03],
+              ],
+            ],
+          }) as any,
+        );
+        const places = placesIn(capturedQb.getQuery());
+        expect(places.length).toBeGreaterThan(0);
+        expect(new Set(places)).toEqual(new Set([2]));
+      });
+    });
   });
 });

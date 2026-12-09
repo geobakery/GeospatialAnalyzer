@@ -3,10 +3,9 @@ import {
   HttpStatus,
   Injectable,
   InternalServerErrorException,
-  OnModuleInit,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { QueryFailedError, SelectQueryBuilder, DataSource } from 'typeorm';
+import { QueryFailedError, SelectQueryBuilder } from 'typeorm';
 import { TransformService } from '../transform/transform.service';
 import { PostgresService } from './adapter/postgres.service';
 import { DbAdapterService } from './db-adapter.service';
@@ -38,7 +37,7 @@ import {
 } from './general.interface';
 
 @Injectable()
-export class GeneralService implements OnModuleInit {
+export class GeneralService {
   private uniqueTopicsMap: Map<string, topicDefinitionOutside> = new Map();
 
   private topicGroupsToFilterFor?: string[];
@@ -76,7 +75,6 @@ export class GeneralService implements OnModuleInit {
   constructor(
     private configService: ConfigService,
     private transformService: TransformService,
-    private dataSource: DataSource,
   ) {
     /**
      * Explanation:
@@ -96,49 +94,6 @@ export class GeneralService implements OnModuleInit {
       );
     }
     this._setDynamicTopicsConfigurations(configurationFromTopicJson);
-  }
-
-  /**
-   * Runs once during application startup, after Nest has fully constructed
-   * this provider, but before the app starts accepting requests. Determines
-   * the actually installed PostGIS version and configures the adapter's
-   * version-specific SQL generation accordingly (currently: whether
-   * ST_Clip's `touched` parameter, added in PostGIS 3.5, may be used).
-   *
-   * This must live here rather than on PostgresService itself: Nest only
-   * invokes lifecycle hooks (like OnModuleInit) on instances it manages via
-   * its own DI container. PostgresService is created manually (`new
-   * PostgresService()`) inside getDbAdapter(), so it never receives such a
-   * hook. GeneralService, by contrast, is a regular DI-managed provider.
-   */
-  async onModuleInit(): Promise<void> {
-    if (this.adapter instanceof PostgresService) {
-      const result = await this.dataSource.query(
-        'SELECT PostGIS_Lib_Version() AS version',
-      );
-      const version = result[0]?.version;
-
-      if (!version) {
-        throw new Error('Could not determine PostGIS version');
-      }
-
-      this.adapter.configureClipTouchedSupport(
-        this.supportsClipTouched(version),
-      );
-    }
-  }
-
-  private supportsClipTouched(version: string): boolean {
-    const match = version.match(/^(\d+)\.(\d+)/);
-
-    if (!match) {
-      throw new Error(`Invalid PostGIS version: ${version}`);
-    }
-
-    const major = Number(match[1]);
-    const minor = Number(match[2]);
-
-    return major > 3 || (major === 3 && minor >= 5);
   }
 
   private _initializeTopicGroupFilter(topicGroupFilterString: string) {
@@ -354,12 +309,6 @@ export class GeneralService implements OnModuleInit {
     if (dbtype) {
       switch (dbtype) {
         case supportedDatabase.postgres: {
-          /*
-           * Version-specific configuration (e.g. ST_Clip's `touched`
-           * parameter, PostGIS >= 3.5) is applied later, in onModuleInit(),
-           * once the real PostGIS version has been determined. PostgresService
-           * therefore needs no DataSource here.
-           */
           return new PostgresService();
         }
         default: {

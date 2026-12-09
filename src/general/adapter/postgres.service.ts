@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { SelectQueryBuilder } from 'typeorm';
+import { DataSource, SelectQueryBuilder } from 'typeorm';
 import { DbAdapterService, SqlParameter } from '../db-adapter.service';
 import {
   DB_GEOMETRY_NAME,
@@ -25,6 +25,39 @@ export class PostgresService extends DbAdapterService {
 
   private clipTouchedArg = '';
 
+  private configured?: Promise<void>;
+
+  override configure(dataSource: DataSource): Promise<void> {
+    this.configured ??= this.detectClipTouchedSupport(dataSource).catch(
+      (error) => {
+        this.configured = undefined; // do not cache a failure
+        throw error;
+      },
+    );
+    return this.configured;
+  }
+
+  private async detectClipTouchedSupport(
+    dataSource: DataSource,
+  ): Promise<void> {
+    const [row] = await dataSource.query(
+      'SELECT PostGIS_Lib_Version() AS version',
+    );
+    const version: string | undefined = row?.version;
+    if (!version) {
+      throw new Error('Could not determine PostGIS version');
+    }
+    const match = version.match(/^(\d+)\.(\d+)/);
+    if (!match) {
+      throw new Error(`Invalid PostGIS version: ${version}`);
+    }
+    const major = Number(match[1]);
+    const minor = Number(match[2]);
+    // The `touched` parameter of ST_Clip exists since PostGIS 3.5.
+    this.clipTouchedArg =
+      major > 3 || (major === 3 && minor >= 5) ? ', true' : '';
+  }
+
   private roundIfConfigured(
     expression: string,
     decimalPlaces?: number,
@@ -40,10 +73,6 @@ export class PostgresService extends DbAdapterService {
       throw new Error(`Invalid SRID: ${srid}`);
     }
     return srid;
-  }
-
-  override configureClipTouchedSupport(supported: boolean): void {
-    this.clipTouchedArg = supported ? ', true' : '';
   }
 
   override areFeaturesIntersecting(

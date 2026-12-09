@@ -536,4 +536,67 @@ describe('ValuesAtGridController (e2e)', () => {
       }
     });
   });
+
+  describe('decimalPlaces for LineString and Polygon', () => {
+    const NUMERIC_STATS = ['min', 'max', 'sum', 'mean', 'stddev'];
+    const post = (geometry: object) =>
+      postGeoJSON({
+        topics: ['hoehe_r'],
+        inputGeometries: [{ type: 'Feature', geometry, properties: {} }],
+        outputFormat: 'geojson',
+        returnGeometry: false,
+        outSRS: 4326,
+      } as ValuesAtGridParameterDto);
+
+    it('rounds valueProfile and valueStats of a LineString', async () => {
+      const result = await post({
+        type: 'LineString',
+        coordinates: [
+          [13.786, 51.063],
+          [13.786, 51.06305],
+        ],
+      });
+      expect(result.statusCode).toBe(200);
+      for (const feature of JSON.parse(result.payload) as any[]) {
+        const { valueStats, valueProfile } = feature.properties;
+        const values = valueProfile
+          .map((p: { value: number | null }) => p.value)
+          .filter((v: number | null) => v !== null);
+        expect(values.length).toBeGreaterThan(0);
+        values.forEach((v: number) =>
+          expect(hasAtMostDecimals(v, CONFIGURED_DECIMAL_PLACES)).toBe(true),
+        );
+        NUMERIC_STATS.forEach((key) =>
+          expect(
+            hasAtMostDecimals(valueStats[key], CONFIGURED_DECIMAL_PLACES),
+          ).toBe(true),
+        );
+      }
+    });
+
+    it('rounds valueStats of a Polygon', async () => {
+      const result = await post({
+        type: 'Polygon',
+        coordinates: [
+          [
+            [13.786, 51.062],
+            [13.788, 51.062],
+            [13.788, 51.063],
+            [13.786, 51.063],
+            [13.786, 51.062],
+          ],
+        ],
+      });
+      expect(result.statusCode).toBe(200);
+      for (const feature of JSON.parse(result.payload) as any[]) {
+        const stats = feature.properties.valueStats;
+        expect(stats.countWithValue).toBeGreaterThan(0);
+        NUMERIC_STATS.forEach((key) =>
+          expect(hasAtMostDecimals(stats[key], CONFIGURED_DECIMAL_PLACES)).toBe(
+            true,
+          ),
+        );
+      }
+    });
+  });
 });

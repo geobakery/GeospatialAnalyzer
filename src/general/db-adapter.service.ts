@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { SelectQueryBuilder } from 'typeorm';
+import { DataSource, SelectQueryBuilder } from 'typeorm';
 
 export interface SqlParameter {
   raw: true; //Important: if raw should be changed to a real boolean value, there could be a risk of a sql injection
@@ -94,7 +94,7 @@ export abstract class DbAdapterService {
     other: SqlParameter,
   ): string;
 
-  configureClipTouchedSupport(_supported: boolean): void {
-    // no-op by default
+  configure(_dataSource: DataSource): Promise<void> {
+    return Promise.resolve();
   }
 }
