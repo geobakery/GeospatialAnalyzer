@@ -1,0 +1,473 @@
+# Smoke requests for topics the Compose dev setup does not serve.
+# Topics with filter group "proddata" in topic.json.
+# Needs an instance with the full GeoSN dataset, set @host accordingly.
+# The status check (?? status == 200) needs the httpYac VS Code extension,
+# every request then fails unless the response status is 200.
+
+# Append GEOSPATIAL_ANALYZER_URL_PREFIX if set, e.g. http://localhost:3000/ga
+@host = http://localhost:3000
+@version = v2
+
+?? status == 200
+
+### intersect – Sachsen, adresse_p und standag_f – Polygon in Dresden
+POST {{host}}/{{version}}/intersect
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [13.7300, 51.0550],
+          [13.7300, 51.0450],
+          [13.7450, 51.0450],
+          [13.7450, 51.0550],
+          [13.7300, 51.0550]
+        ]]
+      },
+      "properties": { "name": "sn-dresden" }
+    }
+  ],
+  "topics": ["adresse_p", "standag_f"],
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### intersect – Thüringen, th_flurstueck_f – Polygon in Erfurt
+POST {{host}}/{{version}}/intersect
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [11.0200, 50.9900],
+          [11.0200, 50.9800],
+          [11.0400, 50.9800],
+          [11.0400, 50.9900],
+          [11.0200, 50.9900]
+        ]]
+      },
+      "properties": { "name": "th-erfurt" }
+    }
+  ],
+  "topics": ["th_flurstueck_f"],
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### intersect – Hessen – Polygon in Frankfurt am Main
+POST {{host}}/{{version}}/intersect
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [8.6750, 50.1150],
+          [8.6750, 50.1050],
+          [8.6900, 50.1050],
+          [8.6900, 50.1150],
+          [8.6750, 50.1150]
+        ]]
+      },
+      "properties": { "name": "he-frankfurt" }
+    }
+  ],
+  "topics": ["he_verwaltungseinheit_f"],
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### intersect – Mecklenburg-Vorpommern – Polygon in Schwerin
+POST {{host}}/{{version}}/intersect
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [11.3950, 53.6400],
+          [11.3950, 53.6300],
+          [11.4100, 53.6300],
+          [11.4100, 53.6400],
+          [11.3950, 53.6400]
+        ]]
+      },
+      "properties": { "name": "mv-schwerin" }
+    }
+  ],
+  "topics": ["mv_verwaltungseinheit_f"],
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### intersect – Rheinland-Pfalz – Polygon in Mainz
+POST {{host}}/{{version}}/intersect
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [8.2400, 49.9980],
+          [8.2400, 49.9880],
+          [8.2550, 49.9880],
+          [8.2550, 49.9980],
+          [8.2400, 49.9980]
+        ]]
+      },
+      "properties": { "name": "rp-mainz" }
+    }
+  ],
+  "topics": ["rp_verwaltungseinheit_f"],
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### intersect – Sachsen-Anhalt – Polygon in Magdeburg
+POST {{host}}/{{version}}/intersect
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [11.6200, 52.1250],
+          [11.6200, 52.1150],
+          [11.6350, 52.1150],
+          [11.6350, 52.1250],
+          [11.6200, 52.1250]
+        ]]
+      },
+      "properties": { "name": "st-magdeburg" }
+    }
+  ],
+  "topics": ["st_verwaltungseinheit_f"],
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### within – Sachsen, standag_f – Polygon in Dresden
+POST {{host}}/{{version}}/within
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [13.7300, 51.0550],
+          [13.7300, 51.0450],
+          [13.7450, 51.0450],
+          [13.7450, 51.0550],
+          [13.7300, 51.0550]
+        ]]
+      },
+      "properties": { "name": "sn-dresden" }
+    }
+  ],
+  "topics": ["standag_f"],
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### within – Thüringen, th_flurstueck_f – Polygon in Erfurt
+POST {{host}}/{{version}}/within
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [11.0200, 50.9900],
+          [11.0200, 50.9800],
+          [11.0400, 50.9800],
+          [11.0400, 50.9900],
+          [11.0200, 50.9900]
+        ]]
+      },
+      "properties": { "name": "th-erfurt" }
+    }
+  ],
+  "topics": ["th_flurstueck_f"],
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### within – Hessen – Polygon in Frankfurt am Main
+POST {{host}}/{{version}}/within
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [8.6750, 50.1150],
+          [8.6750, 50.1050],
+          [8.6900, 50.1050],
+          [8.6900, 50.1150],
+          [8.6750, 50.1150]
+        ]]
+      },
+      "properties": { "name": "he-frankfurt" }
+    }
+  ],
+  "topics": ["he_verwaltungseinheit_f"],
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### within – Mecklenburg-Vorpommern – Polygon in Schwerin
+POST {{host}}/{{version}}/within
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [11.3950, 53.6400],
+          [11.3950, 53.6300],
+          [11.4100, 53.6300],
+          [11.4100, 53.6400],
+          [11.3950, 53.6400]
+        ]]
+      },
+      "properties": { "name": "mv-schwerin" }
+    }
+  ],
+  "topics": ["mv_verwaltungseinheit_f"],
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### within – Rheinland-Pfalz – Polygon in Mainz
+POST {{host}}/{{version}}/within
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [8.2400, 49.9980],
+          [8.2400, 49.9880],
+          [8.2550, 49.9880],
+          [8.2550, 49.9980],
+          [8.2400, 49.9980]
+        ]]
+      },
+      "properties": { "name": "rp-mainz" }
+    }
+  ],
+  "topics": ["rp_verwaltungseinheit_f"],
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### within – Sachsen-Anhalt – Polygon in Magdeburg
+POST {{host}}/{{version}}/within
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [11.6200, 52.1250],
+          [11.6200, 52.1150],
+          [11.6350, 52.1150],
+          [11.6350, 52.1250],
+          [11.6200, 52.1250]
+        ]]
+      },
+      "properties": { "name": "st-magdeburg" }
+    }
+  ],
+  "topics": ["st_verwaltungseinheit_f"],
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### nearestNeighbour – Sachsen, adresse_p und standag_f – Punkt in Dresden
+POST {{host}}/{{version}}/nearestNeighbour
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [13.7373, 51.0504]
+      },
+      "properties": { "name": "sn-dresden" }
+    }
+  ],
+  "topics": ["adresse_p", "standag_f"],
+  "count": 3,
+  "maxDistanceToNeighbour": 50,
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### nearestNeighbour – Thüringen, th_flurstueck_f – Punkt in Erfurt
+POST {{host}}/{{version}}/nearestNeighbour
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [11.0299, 50.9848]
+      },
+      "properties": { "name": "th-erfurt" }
+    }
+  ],
+  "topics": ["th_flurstueck_f"],
+  "count": 3,
+  "maxDistanceToNeighbour": 50,
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### nearestNeighbour – Hessen – Punkt in Frankfurt am Main
+POST {{host}}/{{version}}/nearestNeighbour
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.6821, 50.1109]
+      },
+      "properties": { "name": "he-frankfurt" }
+    }
+  ],
+  "topics": ["he_verwaltungseinheit_f"],
+  "count": 3,
+  "maxDistanceToNeighbour": 50,
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### nearestNeighbour – Mecklenburg-Vorpommern – Punkt in Schwerin
+POST {{host}}/{{version}}/nearestNeighbour
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [11.4012, 53.6355]
+      },
+      "properties": { "name": "mv-schwerin" }
+    }
+  ],
+  "topics": ["mv_verwaltungseinheit_f"],
+  "count": 3,
+  "maxDistanceToNeighbour": 50,
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### nearestNeighbour – Rheinland-Pfalz – Punkt in Mainz
+POST {{host}}/{{version}}/nearestNeighbour
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [8.2473, 49.9929]
+      },
+      "properties": { "name": "rp-mainz" }
+    }
+  ],
+  "topics": ["rp_verwaltungseinheit_f"],
+  "count": 3,
+  "maxDistanceToNeighbour": 50,
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}
+
+### nearestNeighbour – Sachsen-Anhalt – Punkt in Magdeburg
+POST {{host}}/{{version}}/nearestNeighbour
+Content-Type: application/json
+
+{
+  "inputGeometries": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [11.6276, 52.1205]
+      },
+      "properties": { "name": "st-magdeburg" }
+    }
+  ],
+  "topics": ["st_verwaltungseinheit_f"],
+  "count": 3,
+  "maxDistanceToNeighbour": 50,
+  "returnGeometry": false,
+  "outputFormat": "geojson",
+  "outSRS": 4326
+}

@@ -92,6 +92,7 @@ describe('ValuesAtGridService – geometry type handling', () => {
       getAndSetGeoID: jest.fn().mockReturnValue('feature-0'),
       identifierAllowedAttributesMap: new Map([['hoehe_r', []]]),
       getMultipleDBNamesForIdentifier: jest.fn().mockReturnValue(sources),
+      getDecimalPlaces: jest.fn().mockReturnValue(undefined), // <- neu
       calculateMethode: jest.fn().mockImplementation(async (_args, qb) => {
         capturedQb = qb;
         return [];

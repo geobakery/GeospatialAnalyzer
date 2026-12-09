@@ -33,6 +33,8 @@ export const DB_TOPIC_NAME = 'topic';
 export const QUERY_FEATURE_INDEX = 'feature_wkt_';
 export const QUERY_BUFFER_INDEX = 'buffer_';
 
+export const MAX_DECIMAL_PLACES = 15;
+
 export const LINE_INTERPOLATION_DISTANCE_METERS = 10;
 export const QUERY_INTERPOLATION_DISTANCE_INDEX = 'interpolation_distance_';
 

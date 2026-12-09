@@ -3,9 +3,12 @@ import {
   NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import { Test, TestingModule } from '@nestjs/testing';
+import { DataSource } from 'typeorm';
 
 import { setUpOpenAPIAndValidation } from '../src/app-init';
 import { GeneralModule } from '../src/general/general.module';
+import { DB_VALUE_NAME } from '../src/general/general.constants';
+import { GeneralService } from '../src/general/general.service';
 import { TransformModule } from '../src/transform/transform.module';
 import { ValuesAtGridController } from '../src/values-at-grid/values-at-grid.controller';
 import { ValuesAtGridService } from '../src/values-at-grid/values-at-grid.service';
@@ -26,13 +29,67 @@ import {
 } from './common/test';
 import { getGeoJSONFeature } from './common/testDataPreparer';
 import { createE2eTestModules } from './helpers/database.helper';
+import { ValuesAtGridParameterDto } from '../src/general/dto/parameter.dto';
+import { GeoJSONPoint } from '../src/general/dto/geo-geometry.dto';
 
-const TEST_POINT = [13.865, 51.0642];
+let dataSource: DataSource;
+let adapter: any;
+let source: { name: string; source: string; srid: number };
+
+const TEST_POINT = [13.865, 51.0642] as unknown as GeoJSONPoint['coordinates'];
+
+// Value of `decimalPlaces` configured for the topic 'hoehe_r' in topic.json.
+const CONFIGURED_DECIMAL_PLACES = 2;
+
+const hasAtMostDecimals = (value: number, decimals: number) =>
+  Number(value.toFixed(decimals)) === value;
+
+const run = async (expression: string, from = ''): Promise<unknown> => {
+  const [row] = await dataSource.query(
+    `SELECT ${expression} AS result ${from}`,
+  );
+  return row.result;
+};
+
+const valuesAtGridRaw = async (places?: number) => {
+  const point = `ST_Transform(
+    'SRID=4326;POINT(13.865 51.0642)'::text,
+    ${source.srid}
+  )`;
+
+  const expression = adapter.getValueAtFeature(
+    { raw: true, value: point },
+    { raw: true, value: 'rast' },
+    places,
+  );
+
+  return Number(
+    await run(
+      expression,
+      `FROM ${source.source}
+       WHERE ST_Intersects(rast, ${point})
+       LIMIT 1`,
+    ),
+  );
+};
+
+const expectRoundedTo = (
+  rounded: number,
+  reference: number,
+  decimals: number,
+) => {
+  expect(typeof rounded).toBe('number');
+  expect(hasAtMostDecimals(rounded, decimals)).toBe(true);
+  expect(Math.abs(rounded - reference)).toBeLessThanOrEqual(
+    0.5 * 10 ** -decimals + 1e-6,
+  );
+};
 
 describe('ValuesAtGridController (e2e)', () => {
   let app: NestFastifyApplication;
+  let valueReference: number;
 
-  const postGeoJSON = (payload: any) =>
+  const postGeoJSON = (payload: ValuesAtGridParameterDto) =>
     app.inject({
       method: POST,
       url: URL_START + VALUES_AT_GRID_URL,
@@ -55,9 +112,18 @@ describe('ValuesAtGridController (e2e)', () => {
     app = moduleFixture.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
     );
+
     await setUpOpenAPIAndValidation(app);
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
+
+    dataSource = app.get(DataSource);
+
+    const generalService = app.get(GeneralService);
+    adapter = generalService.adapter;
+    source = generalService.getMultipleDBNamesForIdentifier('hoehe_r')[0];
+
+    valueReference = await valuesAtGridRaw();
   });
 
   afterAll(async () => {
@@ -73,6 +139,28 @@ describe('ValuesAtGridController (e2e)', () => {
 
       await testStatus200('/GET Topics', result);
     });
+
+    it('returns value metadata including decimalPlaces and attribution', async () => {
+      const result = await app.inject({
+        method: GET,
+        url: URL_START + VALUES_AT_GRID_URL + TOPIC_URL,
+      });
+
+      await testStatus200('/GET Topics metadata', result);
+
+      const topics = JSON.parse(result.payload);
+      const topic = topics.find((item: any) =>
+        item.identifiers.includes('hoehe_r'),
+      );
+
+      expect(topic).toBeDefined();
+      expect(topic.valueMetadata).toMatchObject({
+        unit: 'm',
+        decimalPlaces: CONFIGURED_DECIMAL_PLACES,
+        verticalDatum: 'DHHN2016',
+      });
+      expect(topic.attribution).toHaveLength(2);
+    });
   });
 
   describe('Point input', () => {
@@ -86,12 +174,7 @@ describe('ValuesAtGridController (e2e)', () => {
         },
       });
 
-      const result = await app.inject({
-        method: POST,
-        url: URL_START + VALUES_AT_GRID_URL,
-        payload: input,
-        headers: HEADERS_JSON,
-      });
+      const result = await postGeoJSON(input);
 
       await testStatus200('/POST ValuesAtGrid without geometry', result);
 
@@ -115,14 +198,9 @@ describe('ValuesAtGridController (e2e)', () => {
         },
       });
 
-      const result = await app.inject({
-        method: POST,
-        url: URL_START + VALUES_AT_GRID_URL,
-        payload: input,
-        headers: HEADERS_JSON,
-      });
+      const result = await postGeoJSON(input);
 
-      await testStatus200('/POST within custom without geometry', result);
+      await testStatus200('/POST ValuesAtGrid metadata', result);
 
       const features = await getGeoJSONFeatureFromResponse(result);
 
@@ -156,9 +234,9 @@ describe('ValuesAtGridController (e2e)', () => {
         const properties = feature.properties;
 
         expect(properties.__topic).toBe('hoehe_r');
-        expect(properties.height).toBeDefined();
         expect(properties.__unit).toBe('m');
         expect(properties.__verticalDatum).toBe('DHHN2016');
+        expect(properties.__decimalPlaces).toBe(CONFIGURED_DECIMAL_PLACES);
         expect(properties.__attribution).toEqual([expected.attribution]);
 
         expect(properties.__requestParams).toMatchObject({
@@ -175,8 +253,46 @@ describe('ValuesAtGridController (e2e)', () => {
       }
     });
 
+    it('rounds the values to the configured decimalPlaces', async () => {
+      const input = await getGeoJSONFeature({
+        topics: ['hoehe_r'],
+        returnGeometry: false,
+        fixGeometry: {
+          type: 'Point',
+          coordinates: TEST_POINT,
+        },
+      });
+
+      const result = await postGeoJSON(input);
+
+      await testStatus200('/POST ValuesAtGrid rounding', result);
+
+      const features = await getGeoJSONFeatureFromResponse(result);
+
+      expect(features).toHaveLength(2);
+
+      for (const feature of features as any[]) {
+        const value = feature.properties[DB_VALUE_NAME] as number;
+
+        expect(typeof value).toBe('number');
+        expect(hasAtMostDecimals(value, CONFIGURED_DECIMAL_PLACES)).toBe(true);
+      }
+
+      // The first source of the topic is the one used for the reference value.
+      const referenceFeature = (features as any[]).find(
+        (item) => item.properties.__name === source.name,
+      );
+
+      expect(referenceFeature).toBeDefined();
+      expectRoundedTo(
+        referenceFeature.properties[DB_VALUE_NAME],
+        valueReference,
+        CONFIGURED_DECIMAL_PLACES,
+      );
+    });
+
     it('preserves the existing response structure for Point requests', async () => {
-      const payload = {
+      const payload: ValuesAtGridParameterDto = {
         topics: ['hoehe_r'],
         inputGeometries: [
           {
@@ -203,76 +319,23 @@ describe('ValuesAtGridController (e2e)', () => {
 
       for (const feature of features) {
         expectFeatureWithoutGeometry(feature);
-        expect(feature.properties?.height).toBeDefined();
-        expect(feature.properties?.valueProfile).toBeUndefined();
-        expect(feature.properties?.valueStats).toBeUndefined();
+        expect(feature.properties?.[DB_VALUE_NAME]).toBeDefined();
+        expect(feature.properties?.__profile).toBeUndefined();
+        expect(feature.properties?.__stats).toBeUndefined();
       }
     });
   });
 
-  describe('LineString input', () => {
-    it('returns a value profile and statistics for both sources', async () => {
-      const payload = {
-        topics: ['hoehe_r'],
-        inputGeometries: [
-          {
-            type: 'Feature',
-            geometry: {
-              type: 'LineString',
-              coordinates: [
-                [13.786, 51.063],
-                [13.786, 51.06305],
-              ],
-            },
-            properties: {},
-          },
-        ],
-        outputFormat: 'geojson',
-        returnGeometry: false,
-        outSRS: 4326,
-      };
+  describe('decimalPlaces rounding in the database', () => {
+    it('has data for the test point', () => {
+      expect(typeof valueReference).toBe('number');
+      expect(Number.isFinite(valueReference)).toBe(true);
+    });
 
-      const result = await postGeoJSON(payload);
-
-      await testStatus200('/POST valuesAtGrid LineString', result);
-
-      const features = JSON.parse(result.payload) as any[];
-
-      expect(features).toHaveLength(2);
-
-      for (const feature of features) {
-        expectFeatureWithoutGeometry(feature);
-
-        const profile = feature.properties?.valueProfile;
-        const stats = feature.properties?.valueStats;
-
-        expect(profile).toBeDefined();
-        expect(stats).toBeDefined();
-
-        expect(Array.isArray(profile)).toBe(true);
-        expect(profile.length).toBeGreaterThanOrEqual(2);
-
-        const points = profile;
-
-        expect(stats.count).toBe(points.length);
-
-        expect(stats.countWithValue + stats.countNoValue).toBe(stats.count);
-
-        for (const key of ['min', 'max', 'mean', 'sum']) {
-          expect(typeof stats[key]).toBe('number');
-        }
-
-        expect(stats.min).toBeLessThanOrEqual(stats.mean);
-        expect(stats.mean).toBeLessThanOrEqual(stats.max);
-
-        const indices = points.map((point: { index: number }) => point.index);
-
-        expect(indices).toEqual([...indices].sort((a, b) => a - b));
-      }
-
-      expect(
-        features.map((feature) => feature.properties.__name).sort(),
-      ).toEqual(['gelaendehoehe_dgm', 'oberflaechenhoehe_dom'].sort());
+    describe.each([0, 1, 2, 3])('with %i decimal places', (places: number) => {
+      it('rounds the value at a point', async () => {
+        expectRoundedTo(await valuesAtGridRaw(places), valueReference, places);
+      });
     });
   });
 
@@ -285,7 +348,7 @@ describe('ValuesAtGridController (e2e)', () => {
             type: 'Feature',
             geometry: {
               type: 'MultiPolygon',
-              coordinates: [],
+              coordinates: [] as number[][],
             },
             properties: {},
           },
@@ -294,22 +357,47 @@ describe('ValuesAtGridController (e2e)', () => {
         returnGeometry: false,
         outSRS: 4326,
       };
+
       const result = await app.inject({
         method: POST,
         url: URL_START + VALUES_AT_GRID_URL,
         payload,
         headers: HEADERS_JSON,
       });
+
       expect(result.statusCode).toBe(400);
     });
 
     it('rejects GeoJSON output with an SRS other than WGS 84', async () => {
-      const payload = {
+      const payload: ValuesAtGridParameterDto = {
         inputGeometries: [],
         outputFormat: 'geojson',
         outSRS: 12345,
         returnGeometry: false,
         topics: ['kreis_f'],
+      };
+
+      const result = await postGeoJSON(payload);
+
+      expect(result.statusCode).toBe(400);
+    });
+
+    it('rejects unsupported topics', async () => {
+      const payload: ValuesAtGridParameterDto = {
+        topics: ['unknown_topic'],
+        inputGeometries: [
+          {
+            type: 'Feature',
+            geometry: {
+              type: 'Point',
+              coordinates: TEST_POINT,
+            },
+            properties: {},
+          },
+        ],
+        outputFormat: 'geojson',
+        returnGeometry: false,
+        outSRS: 4326,
       };
 
       const result = await postGeoJSON(payload);

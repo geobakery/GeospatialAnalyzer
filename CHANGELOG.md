@@ -7,14 +7,20 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ## [Unreleased]
 
 ### Added
+
+- Optional `decimalPlaces` (integer 0-15) in `__valueMetadata__` of a topic and on each source in `topic.json`. `valuesAtPoint` rounds the returned values to this number of decimal places; a source value overrides the topic value. The setting is listed in `valueMetadata.decimalPlaces` of the `/topics` response, and every `valuesAtPoint` feature carries it as `__decimalPlaces` (#297).
+- `nearestNeighbour` has three optional parameters. On the one hand there is `minDistanceToNeighbour` (distance in meters) which excludes features closer to the input geometry than the given distance. `Count` still limits the features that have a valid distance. On the other hand there are `polygonExcludesInnerFeatures` and `polygonExcludesEntirelyInnerFeatures` which are exclusively for polygons as input geometries. `polygonExcludesInnerFeatures` excludes features that have any part inside the input polygon. `polygonExcludesEntirelyInnerFeatures` excludes features, that are entirely inside the input polygon (geometries that only intersect with the border of the Polygon are not excluded). These parameters are mutually exclusive (only one of them can be enabled at a time) and can only be used, if `minDistanceToNeighbour` is 0 or undefined (#287).
 - `valuesAtPoint` now supports LineString and Polygon geometries. A LineString request responses a profile (interpolated Points each 10m) and its statistics. A Polygon request responses the statistics of all pixels of the grid covered by the Polygon. Its accuracy depends on the used PostGIS version (if parameter `touched` of ST_Clip is supported). A PostGIS version less than 3.5 excludes pixels where the center of the pixel is not covered by the Polygon (less accurate).
 
 ### Changed
+
+- Coordinate transformation failures on `transformEsriJSONToGeoJSON` that are not caused by an unknown EPSG code now answer 500 with the message `Coordinate transformation failed` instead of 400 with `Coordinates are not valid`. `transformGeoJSONToEsriJSON` already answered 500 in this case and now uses the same message (#289).
 - Values for `hoehe_r` are now rounded according to the `decimalPlaces` setting in topic.json. This also affects existing point responses for this topic.
 
 ### Fixed
 
-- With `GEOSPATIAL_ANALYZER_URL_PREFIX` set, `/metrics` scrapes are no longer counted as HTTP requests, and the `endpoint` label no longer contains the prefix and API version (e.g. `/ga/v2/intersect` -> `/intersect`) (#249).
+- Empty geometries are now rejected by the request validation with HTTP 400 and the `message` `"Invalid user input"`. This applies to EsriJSON geometries without rings or paths or with an empty ring or path, to GeoJSON polygons without rings or with an empty ring, and to GeoJSON line strings with fewer than two positions. Previously, EsriJSON input was rejected with the generic message `Coordinates are not valid`, `transformGeoJSONToEsriJSON` answered 500 for such a polygon, and `intersect` and `within` answered 200 without results (#319).
+- With `GEOSPATIAL_ANALYZER_URL_PREFIX` set, `/metrics` scrapes are no longer counted as HTTP requests, and the `endpoint` label no longer contains the prefix and API version (e.g. `/ga/v2/intersect` -> `/intersect`) (#280).
 - `valuesAtPoint` now answers HTTP 400 instead of HTTP 500 for LineString and Polygon input geometries (GeoJSON and EsriJSON). The error has the same shape as other input validation errors: `message` is `"Invalid user input"` and the unsupported geometry types are listed in `detailed_errors` (#286).
 - An unknown EPSG code on `transformGeoJSONToEsriJSON` now answers 400 instead of 500, and an unknown WKID on `transformEsriJSONToGeoJSON` returns the specific message `EPSG code "EPSG:<code>" not found` instead of the generic `Coordinates are not valid` (#289).
 

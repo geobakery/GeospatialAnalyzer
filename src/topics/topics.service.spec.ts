@@ -41,6 +41,7 @@ describe('TopicsService', () => {
     const values = topics.find((t) => t.identifiers.includes('hoehe_r'));
     expect(values?.valueMetadata).toEqual({
       unit: 'm',
+      decimalPlaces: 2,
       verticalDatum: 'DHHN2016',
     });
   });
