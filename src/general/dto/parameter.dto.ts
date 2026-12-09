@@ -201,7 +201,7 @@ export class NearestNeighbourParameterDto extends ParameterDto {
   })
   polygonExcludesEntirelyInnerFeatures?: boolean;
 }
-export class ValuesAtPointParameterDto extends ParameterDto {
+export class ValuesAtGridParameterDto extends ParameterDto {
   @ApiProperty({
     example: ['hoehe_r'],
     description: 'the topic name to check for',

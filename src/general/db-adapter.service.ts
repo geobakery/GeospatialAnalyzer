@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { SelectQueryBuilder } from 'typeorm';
+import { DataSource, SelectQueryBuilder } from 'typeorm';
 
 export interface SqlParameter {
   raw: true; //Important: if raw should be changed to a real boolean value, there could be a risk of a sql injection
@@ -45,6 +45,28 @@ export abstract class DbAdapterService {
     bufferDistance: string,
   ): string;
 
+  abstract getLineValueProfile(
+    feature: SqlParameter,
+    interpolationDistance: SqlParameter,
+    sourceTable: string,
+    srid: number,
+    outSrid: number,
+    decimalPlaces?: number,
+  ): string;
+
+  abstract getGeometryValidation(feature: SqlParameter): string;
+
+  abstract getGeodeticLength(feature: SqlParameter): string;
+
+  abstract getPolygonValueStats(
+    feature: SqlParameter,
+    sourceTable: string,
+    sourceAlias: string,
+    srid: number,
+    outSrid: number,
+    decimalPlaces?: number,
+  ): string;
+
   abstract transformFeature(featureWkt: SqlParameter, toCrs: number): string;
 
   abstract getJsonStructure(returnGeometry: boolean): string;
@@ -71,4 +93,8 @@ export abstract class DbAdapterService {
     polygon: SqlParameter,
     other: SqlParameter,
   ): string;
+
+  configure(_dataSource: DataSource): Promise<void> {
+    return Promise.resolve();
+  }
 }
