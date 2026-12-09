@@ -56,7 +56,7 @@ export class ValuesAtGridService extends GeospatialService<ValuesAtGridParameter
 
     if (geometryType !== 'Point') {
       throw new BadRequestException(
-        `valuesAtGrid currently supports Point, LineString and Polygon geometries, got "${geometryType}"`,
+        `valuesAtPoint currently supports Point, LineString and Polygon geometries, got "${geometryType}"`,
       );
     }
 

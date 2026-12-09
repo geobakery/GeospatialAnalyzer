@@ -121,7 +121,7 @@ export class MetricsService implements OnModuleInit {
       '/within',
       '/intersect',
       '/nearestNeighbour',
-      '/valuesAtGrid',
+      '/valuesAtPoint',
       '/transform',
       '/health',
       '/topics',

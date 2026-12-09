@@ -41,7 +41,7 @@ export const QUERY_INTERPOLATION_DISTANCE_INDEX = 'interpolation_distance_';
 /**
  * Order of the keys of a statistics object in the response (line profile and
  * polygon). jsonb does not keep the order of the SQL, it is restored in
- * GeneralService.resolveFixedDecimals.
+ * GeneralService._sortStatsKeys.
  */
 export const STATS_KEY_ORDER: readonly string[] = [
   'min',

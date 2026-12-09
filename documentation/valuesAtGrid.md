@@ -14,8 +14,10 @@ For a **LineString**, the service samples points along the line at 10-meter inte
 
 For a **Polygon**, the service calculates statistics of the cells, that are covered by the polygon.
 It returns the minimum, maximum (and the locations where they occur), sum, mean, standard deviation, count of cells, and the count of cells with and without a value.
-The Polygon must not be complex (self-crossing).
+The Polygon must be valid (e.g. not self-intersecting). Invalid Polygons are rejected with HTTP 400.
 The accuracy depends on the used PostGIS version (if parameter `touched` of ST_Clip is supported). A PostGIS version less than 3.5 excludes pixels where the center of the pixel is not covered by the Polygon (less accurate).
+
+Raster sources must define a NoData value. Tiles that lie completely inside the Polygon are used without clipping, so cells without data would otherwise be counted as real values (e.g. -9999 in min, sum and mean).
 
 ## Examples
 
