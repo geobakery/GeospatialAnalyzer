@@ -34,6 +34,8 @@ export class WithinService extends GeospatialService<WithinParameterDto> {
 
     const topicSource = this.generalService.getSourceForIdentifier(topic);
 
+    this.generalService.assertDataTypes('within', null, logicalRequest.topic);
+
     queryBuilder.from((subQuery) => {
       fieldsToQuery.forEach((field) => subQuery.addSelect(field));
       // Notice: the geometry field is needed for filtering in the where condition

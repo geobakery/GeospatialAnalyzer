@@ -9,7 +9,7 @@ import {
   DB_DIST_NAME,
   DB_GEOMETRY_NAME,
   DB_HEIGHT_NAME,
-  DB_RASTER_DATA_NAME,
+  DB_GRID_DATA_NAME,
   HTTP_STATUS_SQL_TIMEOUT,
   SOURCE_NAME_PROPERTY,
 } from '../general/general.constants';
@@ -125,6 +125,11 @@ export class AnalysisService {
     reference: ResolvedOperand,
     { inputs }: ExecuteRequest,
   ): void {
+    this.generalService.assertDataTypes(
+      process,
+      subject.kind === 'collection' ? subject.id : null,
+      reference.kind === 'collection' ? reference.id : null,
+    );
     if (
       reference.kind === 'collection' &&
       !this.generalService.methodeTopicSupport[process].some((t) =>
@@ -135,12 +140,6 @@ export class AnalysisService {
         `Collection '${reference.id}' does not support ${process}`,
       );
     }
-    if (
-  process === 'valuesAtPoint' && (reference.kind !== 'collection' || !this.generalService.getMultipleDBNamesForIdentifier(reference.id).length)) {
-    throw new BadRequestException(
-      'valuesAtPoint requires a raster collection as reference',
-    );
-  }
 
     for (const operand of [subject, reference]) {
       if (operand.kind !== 'inline') continue;
@@ -374,18 +373,18 @@ export class AnalysisService {
       const subjectSql = this.relation(subject, source.srid, params, true);
       const value = adapter.getValueAtFeature(
         { raw: true, value: 's.geom' },
-        { raw: true, value: `r.${DB_RASTER_DATA_NAME}` },
+        { raw: true, value: `r.${DB_GRID_DATA_NAME}` },
         this.generalService.getDecimalPlaces(id, source),
       );
 
       const rows: (Row & { value: number })[] = await this.dataSource.query(
         `WITH s AS MATERIALIZED (${subjectSql})
          SELECT s.fid AS subject_id, s.props AS subject_props,
-                (r.${DB_RASTER_DATA_NAME} IS NOT NULL) AS found,
+                (r.${DB_GRID_DATA_NAME} IS NOT NULL) AS found,
                 ${value} AS value
            FROM s
            LEFT JOIN ${source.source} r
-             ON ST_Intersects(s.geom, r.${DB_RASTER_DATA_NAME})
+             ON ST_Intersects(s.geom, r.${DB_GRID_DATA_NAME})
           ORDER BY s.ord`,
         params.values,
       );

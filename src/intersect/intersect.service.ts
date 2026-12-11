@@ -36,6 +36,8 @@ export class IntersectService extends GeospatialService<IntersectParameterDto> {
 
     const topicSource = this.generalService.getSourceForIdentifier(topic);
 
+    this.generalService.assertDataTypes('intersect', null, logicalRequest.topic);
+
     queryBuilder.from((subQuery) => {
       fieldsToQuery.forEach((field) => subQuery.addSelect(field));
       // Notice: the geometry field is needed for filtering in the where condition

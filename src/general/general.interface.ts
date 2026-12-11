@@ -18,9 +18,12 @@ export interface DBResponse {
  * Update notice:
  * Please update {@link GeneralService.checkTopicDefinition} corresponding to topicDefinition
  */
+export type DataType = 'vector' | 'grid';
+
 export type topicDefinition = {
   identifiers: string[];
   title: string;
+  __dataType__: DataType;
   description?: string;
   __attributes__?: string[];
   __supports__?: string[];

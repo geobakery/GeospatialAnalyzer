@@ -46,6 +46,8 @@ export class ValuesAtPointService extends GeospatialService<ValuesAtPointParamet
     const params = {};
     const heightQueries = [];
 
+    this.generalService.assertDataTypes('valuesAtPoint', null, logicalRequest.topic);
+
     for (const [sourceIndex, source] of sources.entries()) {
       const decimalPlaces = this.generalService.getDecimalPlaces(
         logicalRequest.topic,

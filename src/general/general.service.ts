@@ -3,6 +3,7 @@ import {
   HttpStatus,
   Injectable,
   InternalServerErrorException,
+  BadRequestException
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { QueryFailedError, SelectQueryBuilder } from 'typeorm';
@@ -24,8 +25,10 @@ import {
   SQLSTATE_QUERY_CANCELED,
   supportedDatabase,
   MAX_DECIMAL_PLACES,
+  OPERAND_DATA_TYPES,
 } from './general.constants';
 import {
+  DataType,
   DBResponse,
   Source,
   SpatialMetadata,
@@ -60,6 +63,7 @@ export class GeneralService {
       verticalDatum?: string;
     }
   > = new Map();
+  identifierDataTypeMap: Map<string, DataType> = new Map();
   identifierAttributionMap: Map<
     string,
     Array<{ name?: string; url?: string }>
@@ -234,6 +238,14 @@ export class GeneralService {
           return false;
         }
 
+        const dataType = (t as topicDefinition).__dataType__;
+        const matchesSource =
+          (dataType === 'vector' && '__source__' in t) ||
+          (dataType === 'grid' && '__multipleSources__' in t);
+        if (!matchesSource) {
+          return false;
+        }
+
         const metadata = (t as topicDefinition).__valueMetadata__;
 
         if (metadata !== undefined) {
@@ -373,6 +385,8 @@ export class GeneralService {
       for (const identifier of t.identifiers) {
         this.topicsArray.push(identifier);
 
+        this.identifierDataTypeMap.set(identifier, t.__dataType__);
+
         if ('__source__' in t) {
           this.identifierSourceMap.set(identifier, t.__source__);
         }
@@ -422,6 +436,26 @@ export class GeneralService {
 
   checkTopics(topics: string[]): boolean {
     return !!topics.every((val) => this.topicsArray.includes(val));
+  }
+
+  assertDataTypes(
+    operator: keyof SupportedTopics,
+    subject: string | null,
+    reference: string | null,
+  ): void {
+    for (const [role, topic] of [
+      ['subject', subject],
+      ['reference', reference],
+    ] as const) {
+      const allowed = OPERAND_DATA_TYPES[operator][role];
+      const actual =
+        topic === null ? 'vector' : this.identifierDataTypeMap.get(topic);
+      if (!allowed.includes(actual)) {
+        throw new BadRequestException(
+          `${operator}: ${role} must be ${allowed.join(' or ')} data`,
+        );
+      }
+    }
   }
 
   /**

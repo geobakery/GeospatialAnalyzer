@@ -1,4 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
+import { DataType, SupportedTopics } from './general.interface';
 
 export enum outputFormatEnum {
   geojson = 'geojson',
@@ -27,13 +28,20 @@ export const DB_JSON_STRUCTURE_NAME = 'response';
 
 export const SOURCE_NAME_PROPERTY = '__name';
 
-export const DB_RASTER_DATA_NAME = 'rast';
+export const DB_GRID_DATA_NAME = 'grid';
 export const DB_TOPIC_NAME = 'topic';
 
 export const QUERY_FEATURE_INDEX = 'feature_wkt_';
 export const QUERY_BUFFER_INDEX = 'buffer_';
 
 export const MAX_DECIMAL_PLACES = 15;
+
+export const OPERAND_DATA_TYPES: Record< keyof SupportedTopics, { subject: DataType[]; reference: DataType[] } > = {
+  intersect: { subject: ['vector'], reference: ['vector'] },
+  within: { subject: ['vector'], reference: ['vector'] },
+  nearestNeighbour: { subject: ['vector'], reference: ['vector'] },
+  valuesAtPoint: { subject: ['vector'], reference: ['grid'] },
+};
 
 /**
  * Choosing an appropriate status code is surprisingly unclear:

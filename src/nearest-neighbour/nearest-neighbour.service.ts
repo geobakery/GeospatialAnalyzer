@@ -33,7 +33,8 @@ export class NearestNeighbourService extends GeospatialService<NearestNeighbourP
     request: NearestNeighbourParameterDto,
   ): void {
     const { fieldsToQuery, topic, feature, featureIndex } = logicalRequest;
-
+    
+    this.generalService.assertDataTypes('nearestNeighbour', null, logicalRequest.topic);
     this.assertValidDistanceRange(request);
     this.assertPolygonForExclusionOptions(feature, request);
     this.hasAtMostOnePolygonExclusion(request);
