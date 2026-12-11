@@ -679,7 +679,7 @@ export class GeneralService {
    * server, or by the driver's own read timeout. Both constants document why
    * they are matched the way they are.
    */
-  private isTimeoutError(e: QueryFailedError): boolean {
+  isTimeoutError(e: QueryFailedError): boolean {
     const sqlState = (e.driverError as { code?: string } | undefined)?.code;
     if (sqlState === SQLSTATE_QUERY_CANCELED) {
       return true;

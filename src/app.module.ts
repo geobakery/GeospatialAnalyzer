@@ -11,6 +11,7 @@ import { TransformModule } from './transform/transform.module';
 import { ValuesAtPointModule } from './values-at-point/values-at-point.module';
 import { WithinModule } from './within/within.module';
 import { TopicsModule } from './topics/topics.module';
+import { AnalysisModule } from './analysis/analysis.module';
 
 @Module({
   imports: [
@@ -62,6 +63,7 @@ import { TopicsModule } from './topics/topics.module';
     HealthModule,
     NearestNeighbourModule,
     TopicsModule,
+    AnalysisModule,
     // Conditionally load MetricsModule based on configuration
     ...(process.env.GEOSPATIAL_ANALYZER_METRICS_ENABLED !== 'false'
       ? [MetricsModule.forRoot()]
