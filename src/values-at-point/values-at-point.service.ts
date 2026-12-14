@@ -6,7 +6,7 @@ import { ValuesAtPointParameterDto } from '../general/dto/parameter.dto';
 import {
   DB_HEIGHT_NAME,
   SOURCE_NAME_PROPERTY,
-  DB_RASTER_DATA_NAME,
+  DB_GRID_DATA_NAME,
   QUERY_FEATURE_INDEX,
   STANDARD_SRID,
 } from '../general/general.constants';
@@ -109,7 +109,7 @@ export class ValuesAtPointService extends GeospatialService<ValuesAtPointParamet
     // intersect call
     return this.adapter.getValueAtFeature(
       { raw: true, value: queryFeature },
-      { raw: true, value: DB_RASTER_DATA_NAME },
+      { raw: true, value: DB_GRID_DATA_NAME },
       decimalPlaces,
     );
   }
@@ -133,7 +133,7 @@ export class ValuesAtPointService extends GeospatialService<ValuesAtPointParamet
     // intersect call
     return this.adapter.areFeaturesIntersecting(
       { raw: true, value: queryFeature },
-      { raw: true, value: DB_RASTER_DATA_NAME },
+      { raw: true, value: DB_GRID_DATA_NAME },
     );
   }
 }

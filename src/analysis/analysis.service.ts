@@ -39,6 +39,7 @@ type Row = {
   found: boolean | null;
   props: Record<string, unknown> | null;
   geometry: object | null;
+  ref_id?: string | null;
 };
 
 /** Sammelt Werte und liefert die passenden Platzhalter $1, $2, ... */
@@ -79,8 +80,9 @@ export class AnalysisService {
       return {
         type: 'FeatureCollection',
         ...(crs && OUT_CRS[crs] !== 4326 ? { coordRefSys: crs } : {}),
-        numberOfSubjects: subjectCount,
-        numberReturned: features.length,
+        ...(process === 'valuesAtPoint'
+          ? { numberOfSubjects: subjectCount, numberReturned: features.length }
+          : {}),
         features,
       };
     } catch (e) {
@@ -326,6 +328,8 @@ export class AnalysisService {
     }
 
     const isNeighbour = process === 'nearestNeighbour';
+    // Nur Inline-References haben eine fid-Spalte
+    const refId = reference.kind === 'inline' ? 'r.fid' : 'NULL::text';
     const outSrid = OUT_CRS[inputs.outCoordRefSys] ?? 4326;
     const geometry = inputs.skipGeometry
       ? 'NULL'
@@ -334,11 +338,11 @@ export class AnalysisService {
     const rows: (Row & { dist?: number })[] = await this.dataSource.query(
       `WITH s AS MATERIALIZED (${subjectSql})
        SELECT s.fid AS subject_id, s.props AS subject_props,
-              m.found, m.props, ${geometry} AS geometry
+              m.found, m.props, m.ref_id, ${geometry} AS geometry
               ${isNeighbour ? ', m.dist' : ''}
          FROM s
-         LEFT JOIN LATERAL (
-           SELECT true AS found, r.geom, r.props ${extra}
+         JOIN LATERAL (
+           SELECT true AS found, r.geom, r.props, ${refId} AS ref_id ${extra}
              FROM (${referenceSql}) r
             WHERE ${where.length ? where.join(' AND ') : 'true'}
             ${tail}
@@ -348,13 +352,45 @@ export class AnalysisService {
     );
 
     return rows.map((row) =>
-      this.toFeature(
+      this.toMatch(
         row,
         reference.kind === 'collection' ? reference.id : undefined,
         inputs.outCoordRefSys,
-        isNeighbour && row.found ? { [DB_DIST_NAME]: row.dist } : {},
+        isNeighbour ? { [DB_DIST_NAME]: row.dist } : {},
       ),
     );
+  }
+
+  /** Ein Reference-Objekt je Treffer, mit der ID des passenden Subjects. */
+  private toMatch(
+    row: Row,
+    topic: string | undefined,
+    crs: string | undefined,
+    extra: Record<string, unknown>,
+  ) {
+    // Collections: ID aus den freigegebenen Attributen
+    const id =
+      row.ref_id ?? row.props?.objid ?? row.props?.gml_id ?? row.props?.id;
+    const attribution = topic
+      ? (this.generalService.getSourceForIdentifier(topic)?.attribution ??
+        this.generalService.identifierAttributionMap.get(topic))
+      : undefined;
+    // JSON-FG: Geometrien außerhalb von CRS84 stehen in "place"
+    const projected = crs !== undefined && OUT_CRS[crs] !== 4326;
+
+    return {
+      type: 'Feature',
+      ...(id != null ? { id: String(id) } : {}),
+      properties: {
+        ...row.props,
+        ...extra,
+        ...(topic ? { __topic: topic } : {}),
+        ...(attribution ? { __attribution: attribution } : {}),
+      },
+      geometry: projected ? null : row.geometry,
+      ...(projected ? { place: row.geometry } : {}),
+      appropriateSubject: [row.subject_id],
+    };
   }
 
   private async values(
