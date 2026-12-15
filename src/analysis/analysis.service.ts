@@ -20,12 +20,18 @@ import {
   validateGeometryTypes,
 } from '../general/geometry-type-validation';
 import {
+  CRS84,
   ExecuteRequest,
   InlineFeature,
   Operand,
-  IN_OUT_CRS,
+  OUT_CRS,
 } from './execute-request';
-import { InlineCollection, normalizeInlineCollection } from './json-fg';
+import {
+  InlineCollection,
+  JSON_FG_CORE,
+  LAT_LON_CRS_URIS,
+  normalizeInlineCollection,
+} from './json-fg';
 
 const DEFAULT_ANALYSIS_SRID = 25833;
 const MAX_SUBJECT_FEATURES = 1000;
@@ -45,6 +51,7 @@ type Row = {
   found: boolean | null;
   props: Record<string, unknown> | null;
   geometry: object | null;
+  place: object | null;
   ref_id?: string | null;
 };
 
@@ -81,10 +88,11 @@ export class AnalysisService {
           ? await this.values(subject, reference, request)
           : await this.vector(process, subject, reference, request);
 
-      const crs = request.inputs.outCoordRefSys;
+      const crs = request.inputs.outCoordRefSys ?? CRS84;
       return {
         type: 'FeatureCollection',
-        ...(crs && IN_OUT_CRS[crs] !== 4326 ? { coordRefSys: crs } : {}),
+        conformsTo: [JSON_FG_CORE],
+        coordRefSys: crs,
         ...(process === 'valuesAtPoint'
           ? { numberOfSubjects: subjectCount, numberReturned: features.length }
           : {}),
@@ -257,6 +265,21 @@ export class AnalysisService {
     return `jsonb_build_object(${fields.map((f) => `'${f}', t.${f}`).join(', ')})`;
   }
 
+  private geometrySql(geom: string, inputs: ExecuteRequest['inputs']) {
+    if (inputs.skipGeometry) return { geometry: 'NULL', place: 'NULL' };
+
+    const json = (g: string) => `ST_AsGeoJSON(${g}, 9, 0)::json`;
+    const crs = inputs.outCoordRefSys ?? CRS84;
+    const geometry = json(`ST_Transform(${geom}, 4326)`);
+    if (crs === CRS84) return { geometry, place: 'NULL' };
+
+    let placeGeom = `ST_Transform(${geom}, ${OUT_CRS[crs]})`;
+    if (LAT_LON_CRS_URIS.has(crs)) {
+      placeGeom = `ST_FlipCoordinates(${placeGeom})`;
+    }
+    return { geometry, place: json(placeGeom) };
+  }
+
   private relation(
     operand: ResolvedOperand,
     srid: number,
@@ -335,15 +358,13 @@ export class AnalysisService {
 
     const isNeighbour = process === 'nearestNeighbour';
     const refId = reference.kind === 'inline' ? 'r.fid' : 'NULL::text';
-    const outSrid = IN_OUT_CRS[inputs.outCoordRefSys] ?? 4326;
-    const geometry = inputs.skipGeometry
-      ? 'NULL'
-      : `ST_AsGeoJSON(ST_Transform(m.geom, ${outSrid}), 9, 0)::json`;
+    const { geometry, place } = this.geometrySql('m.geom', inputs);
 
     const rows: (Row & { dist?: number })[] = await this.dataSource.query(
       `WITH s AS MATERIALIZED (${subjectSql})
        SELECT s.fid AS subject_id, s.props AS subject_props,
-              m.found, m.props, m.ref_id, ${geometry} AS geometry
+              m.found, m.props, m.ref_id,
+              ${geometry} AS geometry, ${place} AS place
               ${isNeighbour ? ', m.dist' : ''}
          FROM s
          JOIN LATERAL (
@@ -360,7 +381,6 @@ export class AnalysisService {
       this.toMatch(
         row,
         reference.kind === 'collection' ? reference.id : undefined,
-        inputs.outCoordRefSys,
         isNeighbour ? { [DB_DIST_NAME]: row.dist } : {},
       ),
     );
@@ -369,7 +389,6 @@ export class AnalysisService {
   private toMatch(
     row: Row,
     topic: string | undefined,
-    crs: string | undefined,
     extra: Record<string, unknown>,
   ) {
     const id =
@@ -378,7 +397,6 @@ export class AnalysisService {
       ? (this.generalService.getSourceForIdentifier(topic)?.attribution ??
         this.generalService.identifierAttributionMap.get(topic))
       : undefined;
-    const projected = crs !== undefined && IN_OUT_CRS[crs] !== 4326;
 
     return {
       type: 'Feature',
@@ -389,8 +407,8 @@ export class AnalysisService {
         ...(topic ? { __topic: topic } : {}),
         ...(attribution ? { __attribution: attribution } : {}),
       },
-      geometry: projected ? null : row.geometry,
-      ...(projected ? { place: row.geometry } : {}),
+      geometry: row.geometry,
+      place: row.place,
       appropriateSubject: [row.subject_id],
     };
   }
@@ -402,6 +420,7 @@ export class AnalysisService {
   ) {
     const id = (reference as { id: string }).id;
     const adapter = this.generalService.getDbAdapter();
+    const { geometry, place } = this.geometrySql('s.geom', inputs);
     const features = [];
 
     for (const source of this.generalService.getMultipleDBNamesForIdentifier(
@@ -419,7 +438,8 @@ export class AnalysisService {
         `WITH s AS MATERIALIZED (${subjectSql})
          SELECT s.fid AS subject_id, s.props AS subject_props,
                 (r.${DB_GRID_DATA_NAME} IS NOT NULL) AS found,
-                ${value} AS value
+                ${value} AS value,
+                ${geometry} AS geometry, ${place} AS place
            FROM s
            LEFT JOIN ${source.source} r
              ON ST_Intersects(s.geom, r.${DB_GRID_DATA_NAME})
@@ -430,9 +450,8 @@ export class AnalysisService {
       features.push(
         ...rows.map((row) =>
           this.toFeature(
-            { ...row, props: {}, geometry: null },
+            { ...row, props: {} },
             id,
-            inputs.outCoordRefSys,
             row.found
               ? {
                   [DB_HEIGHT_NAME]: row.value,
@@ -450,7 +469,6 @@ export class AnalysisService {
   private toFeature(
     row: Row,
     topic: string | undefined,
-    crs: string | undefined,
     extra: Record<string, unknown>,
     source = topic
       ? this.generalService.getSourceForIdentifier(topic)
@@ -467,12 +485,11 @@ export class AnalysisService {
     const decimalPlaces = topic
       ? this.generalService.getDecimalPlaces(topic, source)
       : undefined;
-    const projected = crs !== undefined && IN_OUT_CRS[crs] !== 4326;
 
     return {
       type: 'Feature',
-      geometry: projected ? null : row.geometry,
-      ...(projected ? { place: row.geometry } : {}),
+      geometry: row.geometry,
+      place: row.place,
       properties: {
         ...(row.found ? row.props : { NO_RESULT: 'No result to request' }),
         ...extra,

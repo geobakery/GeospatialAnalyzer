@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { InlineFeature, IN_OUT_CRS } from './execute-request';
+import { InlineFeature, OUT_CRS } from './execute-request';
 
 export const JSON_FG_CORE =
   'http://www.opengis.net/spec/json-fg-1/1.0/conf/core';
@@ -9,7 +9,7 @@ const CRS84_URIS = new Set([
   'http://www.opengis.net/def/crs/OGC/0/CRS84h',
 ]);
 
-const LAT_LON_CRS_URIS = new Set([
+export const LAT_LON_CRS_URIS = new Set([
   'http://www.opengis.net/def/crs/EPSG/0/4326',
   'http://www.opengis.net/def/crs/EPSG/0/4258',
 ]);
@@ -50,10 +50,7 @@ export function normalizeInlineCollection(
 
   const prefix = `${label}: JSON-FG input`;
 
-  if (
-    !Array.isArray(conformsTo) ||
-    !conformsTo.includes(JSON_FG_CORE)
-  ) {
+  if (!Array.isArray(conformsTo) || !conformsTo.includes(JSON_FG_CORE)) {
     throw new BadRequestException(
       `${prefix} requires "conformsTo" containing "${JSON_FG_CORE}"`,
     );
@@ -69,7 +66,7 @@ export function normalizeInlineCollection(
       `${prefix}: "coordRefSys" must not be CRS84; use plain GeoJSON ("geometry" without "place") instead`,
     );
   }
-  const srid = (IN_OUT_CRS as Record<string, number | undefined>)[coordRefSys];
+  const srid = (OUT_CRS as Record<string, number | undefined>)[coordRefSys];
   if (srid === undefined) {
     throw new BadRequestException(
       `${prefix}: unsupported coordRefSys "${coordRefSys}"`,
@@ -103,7 +100,7 @@ export function normalizeInlineCollection(
         `${prefix}: feature ${name} requires a "place" geometry with "type" and "coordinates"`,
       );
     }
-    
+
     const { place: _place, coordRefSys: _crs, ...rest } = feature;
     return { ...rest, geometry: place } as InlineFeature;
   });
