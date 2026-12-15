@@ -23,14 +23,20 @@ import {
   ExecuteRequest,
   InlineFeature,
   Operand,
-  OUT_CRS,
+  IN_OUT_CRS,
 } from './execute-request';
+import { InlineCollection, normalizeInlineCollection } from './json-fg';
 
 const DEFAULT_ANALYSIS_SRID = 25833;
 const MAX_SUBJECT_FEATURES = 1000;
 
 type ResolvedOperand =
-  | { kind: 'inline'; features: InlineFeature[] }
+  | {
+      kind: 'inline';
+      features: InlineFeature[];
+      srid: number;
+      flipAxes: boolean;
+    }
   | { kind: 'collection'; id: string };
 
 type Row = {
@@ -42,7 +48,6 @@ type Row = {
   ref_id?: string | null;
 };
 
-/** Sammelt Werte und liefert die passenden Platzhalter $1, $2, ... */
 class Params {
   readonly values: unknown[] = [];
   add(value: unknown): string {
@@ -65,8 +70,8 @@ export class AnalysisService {
     const process = processId as GeometryValidatedEndpoint &
       keyof SupportedTopics;
 
-    const subject = this.resolve(request.inputs.subject);
-    const reference = this.resolve(request.inputs.reference);
+    const subject = this.resolve(request.inputs.subject, 'subject');
+    const reference = this.resolve(request.inputs.reference, 'reference');
     this.assertValid(process, subject, reference, request);
 
     try {
@@ -79,7 +84,7 @@ export class AnalysisService {
       const crs = request.inputs.outCoordRefSys;
       return {
         type: 'FeatureCollection',
-        ...(crs && OUT_CRS[crs] !== 4326 ? { coordRefSys: crs } : {}),
+        ...(crs && IN_OUT_CRS[crs] !== 4326 ? { coordRefSys: crs } : {}),
         ...(process === 'valuesAtPoint'
           ? { numberOfSubjects: subjectCount, numberReturned: features.length }
           : {}),
@@ -99,12 +104,18 @@ export class AnalysisService {
     }
   }
 
-  // ---------- Operanden ----------
-
-  /** href wird nur auf ein lokales Topic abgebildet, es gibt keinen HTTP-Abruf. */
-  private resolve(operand: Operand): ResolvedOperand {
+  private resolve(
+    operand: Operand,
+    label: 'subject' | 'reference',
+  ): ResolvedOperand {
     if ('value' in operand) {
-      return { kind: 'inline', features: operand.value.features };
+      return {
+        kind: 'inline',
+        ...normalizeInlineCollection(
+          operand.value as unknown as InlineCollection,
+          label,
+        ),
+      };
     }
     const id = /\/collections\/(\w+)\/items\/?$/.exec(operand.href)?.[1];
     if (!id || !this.generalService.checkTopics([id])) {
@@ -215,7 +226,6 @@ export class AnalysisService {
     }
   }
 
-  /** Zählt die Subjects und begrenzt große Collections. */
   private async checkSubject(
     process: string,
     subject: ResolvedOperand,
@@ -240,17 +250,13 @@ export class AnalysisService {
     return result.n;
   }
 
-  // ---------- SQL ----------
-
   private propsSql(id: string): string {
     const fields =
       this.generalService.identifierAllowedAttributesMap.get(id) ?? [];
     if (fields.includes('*')) return `to_jsonb(t) - '${DB_GEOMETRY_NAME}'`;
-    // Feldnamen stammen aus der topic.json, nicht aus dem Request
     return `jsonb_build_object(${fields.map((f) => `'${f}', t.${f}`).join(', ')})`;
   }
 
-  /** Jeder Operand wird zu einer Relation mit (ord, fid, geom, props). */
   private relation(
     operand: ResolvedOperand,
     srid: number,
@@ -258,22 +264,22 @@ export class AnalysisService {
     withOrder: boolean,
   ): string {
     if (operand.kind === 'inline') {
+      const input = `ST_SetSRID(ST_GeomFromGeoJSON(f.value->'geometry'), ${operand.srid})`;
+      const geom = operand.flipAxes ? `ST_FlipCoordinates(${input})` : input;
       return `
         SELECT f.ord,
                COALESCE(f.value->>'id', '__ID_' || (f.ord - 1)) AS fid,
-               ST_Transform(ST_SetSRID(ST_GeomFromGeoJSON(f.value->'geometry'), 4326), ${srid}) AS geom,
+               ST_Transform(${geom}, ${srid}) AS geom,
                COALESCE(f.value->'properties', '{}'::jsonb) AS props
           FROM jsonb_array_elements(${params.add(JSON.stringify(operand.features))}::jsonb)
                WITH ORDINALITY AS f(value, ord)`;
     }
 
     const source = this.vectorSource(operand.id);
-    // Die Reference bleibt untransformiert, damit der räumliche Index greift
     const geom =
       source.srid === srid
         ? `t.${DB_GEOMETRY_NAME}`
         : `ST_Transform(t.${DB_GEOMETRY_NAME}, ${srid})`;
-    // row_number nur für Subjects, es würde sonst die Indexnutzung verhindern
     const order = withOrder
       ? `row_number() OVER () AS ord, (row_number() OVER ())::text AS fid,`
       : '';
@@ -328,9 +334,8 @@ export class AnalysisService {
     }
 
     const isNeighbour = process === 'nearestNeighbour';
-    // Nur Inline-References haben eine fid-Spalte
     const refId = reference.kind === 'inline' ? 'r.fid' : 'NULL::text';
-    const outSrid = OUT_CRS[inputs.outCoordRefSys] ?? 4326;
+    const outSrid = IN_OUT_CRS[inputs.outCoordRefSys] ?? 4326;
     const geometry = inputs.skipGeometry
       ? 'NULL'
       : `ST_AsGeoJSON(ST_Transform(m.geom, ${outSrid}), 9, 0)::json`;
@@ -361,22 +366,19 @@ export class AnalysisService {
     );
   }
 
-  /** Ein Reference-Objekt je Treffer, mit der ID des passenden Subjects. */
   private toMatch(
     row: Row,
     topic: string | undefined,
     crs: string | undefined,
     extra: Record<string, unknown>,
   ) {
-    // Collections: ID aus den freigegebenen Attributen
     const id =
       row.ref_id ?? row.props?.objid ?? row.props?.gml_id ?? row.props?.id;
     const attribution = topic
       ? (this.generalService.getSourceForIdentifier(topic)?.attribution ??
         this.generalService.identifierAttributionMap.get(topic))
       : undefined;
-    // JSON-FG: Geometrien außerhalb von CRS84 stehen in "place"
-    const projected = crs !== undefined && OUT_CRS[crs] !== 4326;
+    const projected = crs !== undefined && IN_OUT_CRS[crs] !== 4326;
 
     return {
       type: 'Feature',
@@ -445,8 +447,6 @@ export class AnalysisService {
     return features;
   }
 
-  // ---------- Antwort ----------
-
   private toFeature(
     row: Row,
     topic: string | undefined,
@@ -467,8 +467,7 @@ export class AnalysisService {
     const decimalPlaces = topic
       ? this.generalService.getDecimalPlaces(topic, source)
       : undefined;
-    // JSON-FG: Geometrien außerhalb von CRS84 stehen in "place"
-    const projected = crs !== undefined && OUT_CRS[crs] !== 4326;
+    const projected = crs !== undefined && IN_OUT_CRS[crs] !== 4326;
 
     return {
       type: 'Feature',

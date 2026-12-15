@@ -336,7 +336,6 @@ export class GeneralService {
 
   _setDynamicTopicsConfigurations(td: topicDefinition[]) {
     if (!td.length) {
-      // error handling ?
       console.error('No topic definition set');
       return;
     }
