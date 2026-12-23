@@ -1,4 +1,4 @@
-import { Body, Controller, Header, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, Param, Post, Res } from '@nestjs/common';
 import { ApiBody, ApiExtraModels, ApiTags } from '@nestjs/swagger';
 import {
   GeoJSONLineString,
@@ -6,7 +6,7 @@ import {
   GeoJSONPolygon,
 } from '../general/dto/geo-geometry.dto';
 import { AnalysisService } from './analysis.service';
-import { executeRequestSchema } from './execute-request';
+import { executeRequestSchema, GEO_JSON_MEDIA_TYPE } from './execute-request';
 import type { ExecuteRequest } from './execute-request';
 
 @ApiTags('Analysis')
@@ -17,12 +17,18 @@ export class AnalysisController {
 
   @ApiBody({ schema: executeRequestSchema() })
   @HttpCode(200)
-  @Header('Content-Type', 'application/geo+json')
   @Post(':processId/execution')
-  execute(
+  async execute(
     @Param('processId') processId: string,
     @Body() body: ExecuteRequest,
+    @Res({ passthrough: true })
+    reply: { header(name: string, value: string): unknown },
   ) {
-    return this.analysisService.execute(processId, body);
+    const result = await this.analysisService.execute(processId, body);
+    reply.header(
+      'Content-Type',
+      body.outputs?.result?.format?.mediaType ?? GEO_JSON_MEDIA_TYPE,
+    );
+    return result;
   }
 }

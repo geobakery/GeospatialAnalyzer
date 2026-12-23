@@ -3,7 +3,7 @@ import {
   HttpStatus,
   Injectable,
   InternalServerErrorException,
-  BadRequestException
+  BadRequestException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { QueryFailedError, SelectQueryBuilder } from 'typeorm';

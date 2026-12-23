@@ -87,9 +87,7 @@ export function normalizeInlineCollection(
     }
 
     const place = feature.place as
-      | { type?: unknown; coordinates?: unknown }
-      | null
-      | undefined;
+      { type?: unknown; coordinates?: unknown } | null | undefined;
     if (
       place == null ||
       typeof place !== 'object' ||
@@ -101,8 +99,10 @@ export function normalizeInlineCollection(
       );
     }
 
-    const { place: _place, coordRefSys: _crs, ...rest } = feature;
-    return { ...rest, geometry: place } as InlineFeature;
+    const rest: Record<string, unknown> = { ...feature };
+    delete rest.place;
+    delete rest.coordRefSys;
+    return { ...rest, geometry: place } as unknown as InlineFeature;
   });
 
   return {

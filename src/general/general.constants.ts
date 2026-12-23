@@ -36,7 +36,10 @@ export const QUERY_BUFFER_INDEX = 'buffer_';
 
 export const MAX_DECIMAL_PLACES = 15;
 
-export const OPERAND_DATA_TYPES: Record< keyof SupportedTopics, { subject: DataType[]; reference: DataType[] } > = {
+export const OPERAND_DATA_TYPES: Record<
+  keyof SupportedTopics,
+  { subject: DataType[]; reference: DataType[] }
+> = {
   intersect: { subject: ['vector'], reference: ['vector'] },
   within: { subject: ['vector'], reference: ['vector'] },
   nearestNeighbour: { subject: ['vector'], reference: ['vector'] },

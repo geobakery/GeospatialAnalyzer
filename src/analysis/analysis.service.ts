@@ -13,18 +13,25 @@ import {
   HTTP_STATUS_SQL_TIMEOUT,
   SOURCE_NAME_PROPERTY,
 } from '../general/general.constants';
+import { GeoJSONFeatureDto } from '../general/dto/geo-json.dto';
 import { GeneralService } from '../general/general.service';
+import { TransformService } from '../transform/transform.service';
 import { Source, SupportedTopics } from '../general/general.interface';
 import {
   GeometryValidatedEndpoint,
   validateGeometryTypes,
 } from '../general/geometry-type-validation';
+import { normalizeEsriCollection } from './esri-json';
 import {
   CRS84,
+  ESRI_JSON_F,
+  EsriCollection,
   ExecuteRequest,
   InlineFeature,
   Operand,
   OUT_CRS,
+  toArray,
+  wantsEsri,
 } from './execute-request';
 import {
   InlineCollection,
@@ -68,6 +75,7 @@ export class AnalysisService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly generalService: GeneralService,
+    private readonly transformService: TransformService,
   ) {}
 
   async execute(processId: string, request: ExecuteRequest) {
@@ -77,18 +85,29 @@ export class AnalysisService {
     const process = processId as GeometryValidatedEndpoint &
       keyof SupportedTopics;
 
-    const subject = this.resolve(request.inputs.subject, 'subject');
-    const reference = this.resolve(request.inputs.reference, 'reference');
-    this.assertValid(process, subject, reference, request);
+    const subjects = toArray(request.inputs.subject).map((operand) =>
+      this.resolve(operand, 'subject'),
+    );
+    const references = toArray(request.inputs.reference).map((operand) =>
+      this.resolve(operand, 'reference'),
+    );
+    this.assertValid(process, subjects, references, request);
 
     try {
-      const subjectCount = await this.checkSubject(process, subject);
-      const features =
-        process === 'valuesAtPoint'
-          ? await this.values(subject, reference, request)
-          : await this.vector(process, subject, reference, request);
+      const subjectCount = await this.checkSubjects(process, subjects);
+
+      const features = [];
+      for (const reference of references) {
+        features.push(
+          ...(process === 'valuesAtPoint'
+            ? await this.values(subjects, reference, request)
+            : await this.vector(process, subjects, reference, request)),
+        );
+      }
 
       const crs = request.inputs.outCoordRefSys ?? CRS84;
+      if (wantsEsri(request)) return this.toEsriFeatureSet(features, crs);
+
       return {
         type: 'FeatureCollection',
         conformsTo: [JSON_FG_CORE],
@@ -116,6 +135,16 @@ export class AnalysisService {
     operand: Operand,
     label: 'subject' | 'reference',
   ): ResolvedOperand {
+    if ('value' in operand && operand.f === ESRI_JSON_F) {
+      return {
+        kind: 'inline',
+        ...normalizeEsriCollection(
+          operand.value as EsriCollection,
+          label,
+          this.transformService,
+        ),
+      };
+    }
     if ('value' in operand) {
       return {
         kind: 'inline',
@@ -142,27 +171,31 @@ export class AnalysisService {
 
   private assertValid(
     process: GeometryValidatedEndpoint & keyof SupportedTopics,
-    subject: ResolvedOperand,
-    reference: ResolvedOperand,
+    subjects: ResolvedOperand[],
+    references: ResolvedOperand[],
     { inputs }: ExecuteRequest,
   ): void {
-    this.generalService.assertDataTypes(
-      process,
-      subject.kind === 'collection' ? subject.id : null,
-      reference.kind === 'collection' ? reference.id : null,
-    );
-    if (
-      reference.kind === 'collection' &&
-      !this.generalService.methodeTopicSupport[process].some((t) =>
-        t.identifiers.includes(reference.id),
-      )
-    ) {
-      throw new BadRequestException(
-        `Collection '${reference.id}' does not support ${process}`,
-      );
+    for (const reference of references) {
+      for (const subject of subjects) {
+        this.generalService.assertDataTypes(
+          process,
+          subject.kind === 'collection' ? subject.id : null,
+          reference.kind === 'collection' ? reference.id : null,
+        );
+      }
+      if (
+        reference.kind === 'collection' &&
+        !this.generalService.methodeTopicSupport[process].some((t) =>
+          t.identifiers.includes(reference.id),
+        )
+      ) {
+        throw new BadRequestException(
+          `Collection '${reference.id}' does not support ${process}`,
+        );
+      }
     }
 
-    for (const operand of [subject, reference]) {
+    for (const operand of [...subjects, ...references]) {
       if (operand.kind !== 'inline') continue;
       validateGeometryTypes(process, operand.features);
       for (const { geometry } of operand.features) {
@@ -179,6 +212,18 @@ export class AnalysisService {
           );
         }
       }
+    }
+
+    const subjectIds = subjects.flatMap((subject) =>
+      subject.kind === 'inline'
+        ? subject.features.flatMap((f) => (f.id !== undefined ? [f.id] : []))
+        : [],
+    );
+    const duplicate = subjectIds.find((id, i) => subjectIds.indexOf(id) !== i);
+    if (duplicate !== undefined) {
+      throw new BadRequestException(
+        `Subject ids must be unique, '${String(duplicate)}' is used more than once`,
+      );
     }
 
     const innerExclusion = inputs.polygonExcludesInnerFeatures;
@@ -225,8 +270,11 @@ export class AnalysisService {
     }
     if (
       exclusion &&
-      (subject.kind !== 'inline' ||
-        subject.features.some((f) => f.geometry?.type !== 'Polygon'))
+      subjects.some(
+        (subject) =>
+          subject.kind !== 'inline' ||
+          subject.features.some((f) => f.geometry?.type !== 'Polygon'),
+      )
     ) {
       throw new BadRequestException(
         'Polygon exclusion requires inline Polygon subjects',
@@ -234,28 +282,34 @@ export class AnalysisService {
     }
   }
 
-  private async checkSubject(
+  private async checkSubjects(
     process: string,
-    subject: ResolvedOperand,
+    subjects: ResolvedOperand[],
   ): Promise<number> {
-    if (subject.kind === 'inline') return subject.features.length;
-
-    const { source } = this.vectorSource(subject.id);
-    const [result] = await this.dataSource.query(
-      `SELECT count(*)::int AS n,
-              bool_and(ST_GeometryType(g) = 'ST_Point') AS points
-         FROM (SELECT ${DB_GEOMETRY_NAME} AS g FROM ${source}
-                LIMIT ${MAX_SUBJECT_FEATURES + 1}) x`,
-    );
-    if (result.n > MAX_SUBJECT_FEATURES) {
+    let total = 0;
+    for (const subject of subjects) {
+      if (subject.kind === 'inline') {
+        total += subject.features.length;
+        continue;
+      }
+      const { source } = this.vectorSource(subject.id);
+      const [result] = await this.dataSource.query(
+        `SELECT count(*)::int AS n,
+                bool_and(ST_GeometryType(g) = 'ST_Point') AS points
+           FROM (SELECT ${DB_GEOMETRY_NAME} AS g FROM ${source}
+                  LIMIT ${MAX_SUBJECT_FEATURES + 1}) x`,
+      );
+      if (process === 'valuesAtPoint' && !result.points) {
+        throw new BadRequestException('valuesAtPoint requires point subjects');
+      }
+      total += result.n;
+    }
+    if (total > MAX_SUBJECT_FEATURES) {
       throw new BadRequestException(
-        `A subject collection may contain at most ${MAX_SUBJECT_FEATURES} features`,
+        `At most ${MAX_SUBJECT_FEATURES} subject features are allowed in total`,
       );
     }
-    if (process === 'valuesAtPoint' && !result.points) {
-      throw new BadRequestException('valuesAtPoint requires point subjects');
-    }
-    return result.n;
+    return total;
   }
 
   private propsSql(id: string): string {
@@ -285,13 +339,15 @@ export class AnalysisService {
     srid: number,
     params: Params,
     withOrder: boolean,
+    index = 0,
   ): string {
     if (operand.kind === 'inline') {
       const input = `ST_SetSRID(ST_GeomFromGeoJSON(f.value->'geometry'), ${operand.srid})`;
       const geom = operand.flipAxes ? `ST_FlipCoordinates(${input})` : input;
+      const generated = index > 0 ? `__ID_${index}_` : '__ID_';
       return `
         SELECT f.ord,
-               COALESCE(f.value->>'id', '__ID_' || (f.ord - 1)) AS fid,
+               COALESCE(f.value->>'id', '${generated}' || (f.ord - 1)) AS fid,
                ST_Transform(${geom}, ${srid}) AS geom,
                COALESCE(f.value->'properties', '{}'::jsonb) AS props
           FROM jsonb_array_elements(${params.add(JSON.stringify(operand.features))}::jsonb)
@@ -303,29 +359,51 @@ export class AnalysisService {
       source.srid === srid
         ? `t.${DB_GEOMETRY_NAME}`
         : `ST_Transform(t.${DB_GEOMETRY_NAME}, ${srid})`;
-    const order = withOrder
-      ? `row_number() OVER () AS ord, (row_number() OVER ())::text AS fid,`
-      : '';
-    return `SELECT ${order} ${geom} AS geom, ${this.propsSql(operand.id)} AS props
-              FROM ${source.source} t`;
+    const inner = `SELECT ${geom} AS geom, ${this.propsSql(operand.id)} AS props
+                     FROM ${source.source} t`;
+    if (!withOrder) return inner;
+
+    return `SELECT row_number() OVER () AS ord,
+                   ${params.add(operand.id)}::text || '/' || COALESCE(
+                     p.props->>'objid', p.props->>'gml_id', p.props->>'id',
+                     (row_number() OVER ())::text) AS fid,
+                   p.geom, p.props
+              FROM (${inner}) p`;
+  }
+
+  private subjectRelation(
+    subjects: ResolvedOperand[],
+    srid: number,
+    params: Params,
+  ): string {
+    return subjects
+      .map(
+        (subject, index) =>
+          `SELECT ${index} AS grp, x.* FROM (${this.relation(subject, srid, params, true, index)}) x`,
+      )
+      .join('\n UNION ALL \n');
   }
 
   private async vector(
     process: GeometryValidatedEndpoint,
-    subject: ResolvedOperand,
+    subjects: ResolvedOperand[],
     reference: ResolvedOperand,
-    { inputs }: ExecuteRequest,
+    request: ExecuteRequest,
   ) {
+    const { inputs } = request;
     const adapter = this.generalService.getDbAdapter();
+    const firstSubjectCollection = subjects.find(
+      (subject) => subject.kind === 'collection',
+    );
     const srid =
       reference.kind === 'collection'
         ? this.vectorSource(reference.id).srid
-        : subject.kind === 'collection'
-          ? this.vectorSource(subject.id).srid
+        : firstSubjectCollection?.kind === 'collection'
+          ? this.vectorSource(firstSubjectCollection.id).srid
           : DEFAULT_ANALYSIS_SRID;
 
     const params = new Params();
-    const subjectSql = this.relation(subject, srid, params, true);
+    const subjectSql = this.subjectRelation(subjects, srid, params);
     const referenceSql = this.relation(reference, srid, params, false);
 
     const s = { raw: true as const, value: 's.geom' };
@@ -373,7 +451,7 @@ export class AnalysisService {
             WHERE ${where.length ? where.join(' AND ') : 'true'}
             ${tail}
          ) m ON true
-        ORDER BY s.ord ${isNeighbour ? ', m.dist' : ''}`,
+        ORDER BY s.grp, s.ord ${isNeighbour ? ', m.dist' : ''}`,
       params.values,
     );
 
@@ -414,10 +492,11 @@ export class AnalysisService {
   }
 
   private async values(
-    subject: ResolvedOperand,
+    subjects: ResolvedOperand[],
     reference: ResolvedOperand,
-    { inputs }: ExecuteRequest,
+    request: ExecuteRequest,
   ) {
+    const { inputs } = request;
     const id = (reference as { id: string }).id;
     const adapter = this.generalService.getDbAdapter();
     const { geometry, place } = this.geometrySql('s.geom', inputs);
@@ -427,7 +506,7 @@ export class AnalysisService {
       id,
     )) {
       const params = new Params();
-      const subjectSql = this.relation(subject, source.srid, params, true);
+      const subjectSql = this.subjectRelation(subjects, source.srid, params);
       const value = adapter.getValueAtFeature(
         { raw: true, value: 's.geom' },
         { raw: true, value: `r.${DB_GRID_DATA_NAME}` },
@@ -443,7 +522,7 @@ export class AnalysisService {
            FROM s
            LEFT JOIN ${source.source} r
              ON ST_Intersects(s.geom, r.${DB_GRID_DATA_NAME})
-          ORDER BY s.ord`,
+          ORDER BY s.grp, s.ord`,
         params.values,
       );
 
@@ -464,6 +543,49 @@ export class AnalysisService {
       );
     }
     return features;
+  }
+
+  private toEsriFeatureSet(
+    features: Array<{
+      id?: string;
+      geometry: object | null;
+      properties: Record<string, unknown>;
+      appropriateSubject?: string[];
+    }>,
+    crs: string,
+  ) {
+    const epsg = OUT_CRS[crs];
+    const geometryTypes = new Set(
+      features.flatMap((f) =>
+        f.geometry ? [(f.geometry as { type: string }).type] : [],
+      ),
+    );
+
+    const input = features.map((feature) => ({
+      type: 'Feature',
+      geometry: feature.geometry,
+      properties: {
+        ...feature.properties,
+        ...(feature.id !== undefined ? { id: feature.id } : {}),
+        ...(feature.appropriateSubject
+          ? { appropriateSubject: feature.appropriateSubject[0] }
+          : {}),
+      },
+    })) as unknown as GeoJSONFeatureDto[];
+
+    const esriTypes: Record<string, string> = {
+      Point: 'esriGeometryPoint',
+      LineString: 'esriGeometryPolyline',
+      Polygon: 'esriGeometryPolygon',
+    };
+
+    return {
+      ...(geometryTypes.size === 1
+        ? { geometryType: esriTypes[[...geometryTypes][0]] }
+        : {}),
+      spatialReference: { wkid: epsg },
+      features: this.transformService.convertGeoJSONToEsriJSON({ input, epsg }),
+    };
   }
 
   private toFeature(
