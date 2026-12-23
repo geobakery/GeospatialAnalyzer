@@ -87,7 +87,6 @@ describe('GeneralService', () => {
       expect(result).toBeDefined();
     });
 
-    // example mock function
     // We can adjust the output of a service by mocking it. If this service is called by itself or another function
     // our mocked version will always be executed (In this case it returns 1234, even the real version would return 4326)
     it('should work with mock', () => {
